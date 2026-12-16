@@ -268,20 +268,39 @@ private fun NowPlayingHeaderBar(
     val isPlaying = nowPlaying?.isPlaying ?: isAudioActive
     val hasOpenableApp = !nowPlaying?.packageName.isNullOrBlank()
 
+    val glassShape = RoundedCornerShape(999.dp)
+
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xB80B1222))
-            .border(1.dp, AuraColors.GlassBorderStrong, RoundedCornerShape(999.dp))
-            .padding(start = 6.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+            .clip(glassShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.09f),
+                        Color.White.copy(alpha = 0.035f),
+                        accentColor.copy(alpha = 0.06f),
+                    )
+                )
+            )
+            .border(
+                width = 0.75.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.18f),
+                        Color.White.copy(alpha = 0.04f),
+                    )
+                ),
+                shape = glassShape,
+            )
+            .padding(start = 4.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         // Track & Artwork pill -> launches the playing app directly
         TvActionSurface(
             onClick = onOpenApp,
-            shape = RoundedCornerShape(999.dp),
-            focusedScale = 1.04f,
+            shape = glassShape,
+            focusedScale = 1.03f,
             containerColor = Color.Transparent,
             focusedContainerColor = Color.White,
             borderColor = Color.Transparent,
@@ -300,22 +319,23 @@ private fun NowPlayingHeaderBar(
                         contentDescription = nowPlaying.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape),
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
                     )
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
-                            .background(if (focused) Color(0xFF060A14) else accentColor.copy(alpha = 0.25f)),
+                            .background(if (focused) Color(0xFF060A14) else accentColor.copy(alpha = 0.20f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.GraphicEq,
                             contentDescription = null,
                             tint = if (focused) Color.White else accentColor,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                     }
                 }
@@ -324,7 +344,7 @@ private fun NowPlayingHeaderBar(
                         text = nowPlaying?.title ?: fallbackTitle,
                         color = if (focused) Color(0xFF060A14) else AuraColors.TextPrimary,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -332,7 +352,7 @@ private fun NowPlayingHeaderBar(
                     if (subtitle != null) {
                         Text(
                             text = subtitle,
-                            color = if (focused) Color(0xFF334155) else AuraColors.TextMuted,
+                            color = if (focused) Color(0xFF334155) else AuraColors.TextMuted.copy(alpha = 0.85f),
                             fontSize = 9.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -350,11 +370,11 @@ private fun NowPlayingHeaderBar(
             }
         }
 
-        // Subtle divider
+        // Whisper-soft glass hairline divider
         Box(
             modifier = Modifier
-                .size(width = 1.dp, height = 18.dp)
-                .background(Color.White.copy(alpha = 0.14f)),
+                .size(width = 0.75.dp, height = 16.dp)
+                .background(Color.White.copy(alpha = 0.11f)),
         )
 
         // Instant Playback Controls: Previous, Play/Pause, Next
@@ -387,24 +407,24 @@ private fun HeaderMediaButton(
     TvActionSurface(
         onClick = onClick,
         shape = CircleShape,
-        focusedScale = 1.10f,
-        containerColor = accentTint?.copy(alpha = 0.24f) ?: Color.White.copy(alpha = 0.08f),
+        focusedScale = 1.08f,
+        containerColor = accentTint?.copy(alpha = 0.16f) ?: Color.Transparent,
         focusedContainerColor = Color.White,
-        borderColor = accentTint?.copy(alpha = 0.55f) ?: Color.Transparent,
+        borderColor = Color.Transparent,
         focusedBorderColor = Color.White,
-        borderWidth = if (accentTint != null) 1.dp else 0.dp,
-        focusedBorderWidth = 2.dp,
-        modifier = Modifier.size(28.dp),
+        borderWidth = 0.dp,
+        focusedBorderWidth = 1.5.dp,
+        modifier = Modifier.size(if (accentTint != null) 28.dp else 26.dp),
     ) { focused ->
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = when {
                 focused -> Color(0xFF060A14)
-                accentTint != null -> Color.White
-                else -> AuraColors.TextPrimary
+                accentTint != null -> Color.White.copy(alpha = 0.95f)
+                else -> AuraColors.TextSecondary
             },
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(15.dp),
         )
     }
 }
@@ -456,12 +476,12 @@ private fun MinimalHeaderIcon(
     TvActionSurface(
         onClick = onClick,
         shape = CircleShape,
-        focusedScale = 1.14f,
+        focusedScale = 1.12f,
         containerColor = Color.White.copy(alpha = 0.06f),
         focusedContainerColor = Color.White,
-        borderColor = Color.Transparent,
+        borderColor = Color.White.copy(alpha = 0.10f),
         focusedBorderColor = Color.White,
-        borderWidth = 0.dp,
+        borderWidth = 0.75.dp,
         focusedBorderWidth = 2.dp,
         modifier = Modifier.size(34.dp),
     ) { isFocused ->
