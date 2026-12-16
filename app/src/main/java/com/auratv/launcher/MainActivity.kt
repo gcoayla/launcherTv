@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsState()
-            val theme = WallpaperThemes.byId(state.config.themeId)
+            val theme = WallpaperThemes.byId(state.activeThemeId)
 
             AuraTvTheme(wallpaperTheme = theme) {
                 LauncherHomeScreen(
@@ -44,6 +44,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.setForegroundActive(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.setForegroundActive(false)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.getBooleanExtra(EXTRA_RETURN_HOME, false)) {
@@ -51,13 +61,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        viewModel.refreshSystemStatus()
-        viewModel.refreshApps()
-    }
-
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (viewModel.handleRemoteShortcutKey(keyCode)) {
+            return true
+        }
         return when (keyCode) {
             KeyEvent.KEYCODE_SEARCH -> {
                 viewModel.setOverlay(ActiveOverlay.SEARCH)
@@ -66,15 +73,6 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_SETTINGS -> {
                 viewModel.openSystemSettings()
                 true
-            }
-            KeyEvent.KEYCODE_MENU -> {
-                val state = viewModel.uiState.value
-                if (state.activeOverlay == ActiveOverlay.NONE && state.actionDialogApp == null) {
-                    viewModel.setOverlay(ActiveOverlay.CUSTOMIZE)
-                    true
-                } else {
-                    super.onKeyUp(keyCode, event)
-                }
             }
             else -> super.onKeyUp(keyCode, event)
         }

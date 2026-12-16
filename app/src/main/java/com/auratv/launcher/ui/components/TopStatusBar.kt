@@ -16,11 +16,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbCloudy
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -38,13 +45,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auratv.launcher.R
 import com.auratv.launcher.model.LauncherConfig
 import com.auratv.launcher.model.NowPlayingState
+import com.auratv.launcher.model.SleepTimerState
 import com.auratv.launcher.model.WeatherSnapshot
+import com.auratv.launcher.model.WeatherVisual
 import com.auratv.launcher.safety.NetworkStatus
 import com.auratv.launcher.ui.theme.AuraColors
 import kotlinx.coroutines.delay
@@ -58,6 +69,7 @@ fun TopStatusBar(
     weather: WeatherSnapshot?,
     nowPlaying: NowPlayingState?,
     isAudioActive: Boolean,
+    sleepTimer: SleepTimerState,
     networkStatus: NetworkStatus,
     accentColor: Color,
     onOpenSearch: () -> Unit,
@@ -65,19 +77,23 @@ fun TopStatusBar(
     onOpenQuickControls: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Minute-aligned clock tick: wakes up once per minute instead of 60x/min
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            nowMs = System.currentTimeMillis()
-            delay(1_000L)
+            val current = System.currentTimeMillis()
+            nowMs = current
+            val msToNextMinute = 60_000L - (current % 60_000L)
+            delay(msToNextMinute.coerceIn(500L, 60_000L))
         }
     }
 
     val timePattern = if (config.use24HourClock) "HH:mm" else "h:mm a"
-    val timeText = remember(nowMs / 1000L, timePattern) {
+    val minuteBucket = nowMs / 60_000L
+    val timeText = remember(minuteBucket, timePattern) {
         SimpleDateFormat(timePattern, Locale.getDefault()).format(Date(nowMs))
     }
-    val dateText = remember(nowMs / 60_000L) {
+    val dateText = remember(minuteBucket) {
         SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(nowMs))
     }
 
@@ -98,7 +114,7 @@ fun TopStatusBar(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = config.greetingText.ifBlank { "Aura TV" },
+                    text = config.greetingText.ifBlank { stringResource(R.string.app_name) },
                     color = AuraColors.TextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -113,16 +129,16 @@ fun TopStatusBar(
                         .background(if (networkStatus.isConnected) AuraColors.Success else AuraColors.Warning),
                 )
 
-                // Optional inline weather (clean frameless text, no heavy box)
+                // Optional inline weather (frameless text with WMO + Day/Night icon)
                 if (config.showWeather && weather != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
-                            imageVector = if (weather.weatherCode <= 1) Icons.Rounded.WbSunny else Icons.Rounded.Cloud,
+                            imageVector = weatherIconFor(weather.visual),
                             contentDescription = weather.conditionLabel,
-                            tint = accentColor.copy(alpha = 0.9f),
+                            tint = accentColor.copy(alpha = 0.92f),
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
@@ -136,11 +152,19 @@ fun TopStatusBar(
             }
         }
 
-        // Right: Minimal 3-icon toolbar (Search, All Apps, Controls/Customize hub) + Clock
+        // Right: Optional Sleep Timer + Now Playing + Minimal 3-icon toolbar + Clock
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (sleepTimer.isActive) {
+                SleepTimerTopPill(
+                    sleepTimer = sleepTimer,
+                    accentColor = accentColor,
+                    onClick = onOpenQuickControls,
+                )
+            }
+
             if (config.showNowPlayingPill && (nowPlaying != null || isAudioActive)) {
                 NowPlayingTopPill(
                     nowPlaying = nowPlaying,
@@ -151,17 +175,17 @@ fun TopStatusBar(
 
             MinimalHeaderIcon(
                 icon = Icons.Rounded.Search,
-                contentDescription = "Search",
+                contentDescription = stringResource(R.string.search),
                 onClick = onOpenSearch,
             )
             MinimalHeaderIcon(
                 icon = Icons.Rounded.Apps,
-                contentDescription = "All Apps",
+                contentDescription = stringResource(R.string.all_apps),
                 onClick = onOpenAllApps,
             )
             MinimalHeaderIcon(
                 icon = Icons.Rounded.Tune,
-                contentDescription = "Controls, Customize & Settings",
+                contentDescription = stringResource(R.string.header_controls_desc),
                 onClick = onOpenQuickControls,
             )
 
@@ -184,6 +208,55 @@ fun TopStatusBar(
                     )
                 }
             }
+        }
+    }
+}
+
+private fun weatherIconFor(visual: WeatherVisual): ImageVector = when (visual) {
+    WeatherVisual.CLEAR_DAY -> Icons.Rounded.WbSunny
+    WeatherVisual.CLEAR_NIGHT -> Icons.Rounded.NightsStay
+    WeatherVisual.PARTLY_CLOUDY -> Icons.Rounded.WbCloudy
+    WeatherVisual.CLOUDY -> Icons.Rounded.Cloud
+    WeatherVisual.FOG -> Icons.Rounded.CloudQueue
+    WeatherVisual.RAIN -> Icons.Rounded.WaterDrop
+    WeatherVisual.SNOW -> Icons.Rounded.AcUnit
+    WeatherVisual.STORM -> Icons.Rounded.Thunderstorm
+}
+
+@Composable
+private fun SleepTimerTopPill(
+    sleepTimer: SleepTimerState,
+    accentColor: Color,
+    onClick: () -> Unit,
+) {
+    val badgeColor = if (sleepTimer.isFinalWarning) AuraColors.Warning else accentColor
+    TvActionSurface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        focusedScale = 1.07f,
+        containerColor = badgeColor.copy(alpha = 0.18f),
+        focusedContainerColor = Color.White,
+        borderColor = badgeColor.copy(alpha = 0.5f),
+        focusedBorderColor = Color.White,
+        borderWidth = 1.dp,
+    ) { focused ->
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Bedtime,
+                contentDescription = stringResource(R.string.sleep_pill_prefix),
+                tint = if (focused) Color(0xFF060A14) else badgeColor,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = sleepTimer.formattedCompact(),
+                color = if (focused) Color(0xFF060A14) else Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
@@ -221,6 +294,7 @@ private fun NowPlayingTopPill(
     accentColor: Color,
     onClick: () -> Unit,
 ) {
+    val fallbackTitle = stringResource(R.string.now_playing_fallback)
     TvActionSurface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
@@ -263,7 +337,7 @@ private fun NowPlayingTopPill(
                 }
             }
             Text(
-                text = nowPlaying?.title ?: "Now Playing",
+                text = nowPlaying?.title ?: fallbackTitle,
                 color = if (focused) Color(0xFF060A14) else AuraColors.TextPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,

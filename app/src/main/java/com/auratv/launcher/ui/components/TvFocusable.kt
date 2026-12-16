@@ -114,7 +114,7 @@ fun TvActionSurface(
                 val focusedNow = state.isFocused || state.hasFocus
                 val newlyFocused = focusedNow && !isFocused
                 isFocused = focusedNow
-                if (newlyFocused) {
+                if (newlyFocused && interactionEnabled) {
                     if (focusSoundEnabled) {
                         hostView.playSoundEffect(SoundEffectConstants.CLICK)
                     }

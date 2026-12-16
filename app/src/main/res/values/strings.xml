@@ -1,6 +1,78 @@
 <resources>
     <string name="app_name">Aura TV</string>
-    <string name="accessibility_service_label">Aura TV Home Button Handler</string>
-    <string name="accessibility_service_description">Optional non-destructive helper: redirects the TV Home button to Aura TV without disabling your built-in TV launcher. Turn this off anytime to instantly return to your stock launcher.</string>
+    <string name="accessibility_service_label">Aura TV Home Button &amp; Sleep Handler</string>
+    <string name="accessibility_service_description">Optional non-destructive helper: redirects the TV Home button to Aura TV without disabling your built-in TV launcher, and allows the Sleep Timer to power off the TV cleanly. Turn this off anytime to instantly return to your stock launcher.</string>
     <string name="now_playing_service_label">Aura TV Now Playing Media Bar</string>
+
+    <!-- Common -->
+    <string name="done">Done</string>
+    <string name="cancel">Cancel</string>
+    <string name="clear">Clear</string>
+    <string name="search">Search</string>
+    <string name="all_apps">All Apps</string>
+    <string name="customize">Customize</string>
+    <string name="off">Off</string>
+    <string name="on">On</string>
+    <string name="loading_apps">Loading your TV apps…</string>
+
+    <!-- Top Status Bar -->
+    <string name="header_controls_desc">Controls, Customize &amp; Settings</string>
+    <string name="now_playing_fallback">Now Playing</string>
+    <string name="sleep_pill_prefix">Sleep</string>
+
+    <!-- Quick Controls -->
+    <string name="quick_controls_title">Living Room Controls</string>
+    <string name="customize_launcher_title">Customize Aura TV</string>
+    <string name="customize_launcher_subtitle">Theme, layout &amp; shelves</string>
+    <string name="system_settings_title">System Settings</string>
+    <string name="system_settings_subtitle">Android TV settings</string>
+    <string name="section_sleep_timer">SLEEP TIMER</string>
+    <string name="sleep_timer_when_ends">When timer ends</string>
+    <string name="sleep_action_ambient">Enter Ambient</string>
+    <string name="sleep_action_power_off">Power Off TV</string>
+    <string name="sleep_power_off_hint">Enable Accessibility Handler in Safety for true TV power off (otherwise falls back to Ambient Mode).</string>
+    <string name="section_quick_actions">QUICK ACTIONS</string>
+    <string name="ambient_mode_title">Ambient Mode</string>
+    <string name="ambient_mode_subtitle">Start photo slideshow</string>
+    <string name="bluetooth_audio_title">Bluetooth Audio</string>
+    <string name="bluetooth_audio_subtitle">Headphones &amp; speakers</string>
+    <string name="network_title">Network</string>
+    <string name="display_sound_title">Display &amp; Sound</string>
+    <string name="display_sound_subtitle">Picture &amp; audio prefs</string>
+    <string name="tv_inputs_title">TV Inputs</string>
+    <string name="tv_inputs_subtitle">HDMI &amp; sources</string>
+    <string name="screensaver_setup_title">Screensaver Setup</string>
+    <string name="screensaver_setup_subtitle">Google Backdrop prefs</string>
+    <string name="section_tv_comfort">TV COMFORT</string>
+    <string name="memory_ram">Memory (RAM)</string>
+    <string name="storage_free">Storage Free</string>
+
+    <!-- Customize Drawer -->
+    <string name="customize_subtitle">Changes preview live on the left</string>
+    <string name="tab_style">Style</string>
+    <string name="tab_cards">Cards</string>
+    <string name="tab_header">Header</string>
+    <string name="tab_rows">Rows</string>
+    <string name="tab_remote">Remote</string>
+    <string name="tab_safety">Safety</string>
+
+    <string name="section_layout_mode">LAYOUT MODE</string>
+    <string name="section_time_of_day">AUTO TIME-OF-DAY THEMES</string>
+    <string name="auto_theme_title">Shift Theme by Time of Day</string>
+    <string name="auto_theme_subtitle">Automatically adapts Day, Evening &amp; Late Night moods</string>
+    <string name="section_ambient_theme">MANUAL AMBIENT THEME</string>
+    <string name="section_local_wallpapers">CUSTOM WALLPAPERS</string>
+    <string name="wallpaper_slideshow_title">Auto-Rotate Local Wallpapers</string>
+    <string name="wallpaper_slideshow_subtitle">Crossfade images in wallpapers folder every 5 min</string>
+    <string name="rescan_wallpapers">Rescan Folder</string>
+    <string name="clear_wallpaper">Use Ambient Gradient</string>
+    <string name="section_atmosphere">ATMOSPHERE</string>
+    <string name="section_remote_shortcuts">CUSTOM REMOTE SHORTCUTS</string>
+    <string name="remote_shortcuts_hint">Assign color, channel, info, guide, or menu keys to open overlays, Sleep Timer, or any installed app.</string>
+    <string name="reset_shortcuts">Reset Shortcuts to Defaults</string>
+    <string name="custom_title_button">Custom Title…</string>
+    <string name="search_any_city_button">Search Any City…</string>
+    <string name="custom_shelf_button">Custom Shelf…</string>
+    <string name="empty_home_title">No visible apps on home shelves</string>
+    <string name="empty_home_subtitle">All categories or apps may be hidden. Open All Apps or Customize to restore them.</string>
 </resources>

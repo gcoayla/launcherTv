@@ -1,8 +1,11 @@
 package com.auratv.launcher.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -40,10 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auratv.launcher.R
 import com.auratv.launcher.data.LauncherRowsBuilder
 import com.auratv.launcher.model.AppRowModel
 import com.auratv.launcher.model.LayoutMode
@@ -78,7 +85,7 @@ fun LauncherHomeScreen(
     state: LauncherUiState,
     viewModel: LauncherViewModel,
 ) {
-    val activeTheme = remember(state.config.themeId) { WallpaperThemes.byId(state.config.themeId) }
+    val activeTheme = remember(state.activeThemeId) { WallpaperThemes.byId(state.activeThemeId) }
     val accentColor = Color(activeTheme.accentArgb)
     val firstContentFocus = remember { FocusRequester() }
     val hasAnyModal = state.activeOverlay != ActiveOverlay.NONE ||
@@ -107,23 +114,32 @@ fun LauncherHomeScreen(
         }
     }
 
+    // Back-to-top trigger on Home screen
+    LaunchedEffect(state.returnHomeFocusToken) {
+        if (state.returnHomeFocusToken > 0 && !hasAnyModal && state.reorderState == null) {
+            delay(40L)
+            focusRestoreToken += 1
+        }
+    }
+
     CompositionLocalProvider(LocalTvFocusSoundEnabled provides state.config.focusSoundEffects) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // 1. Dynamic Ambient Backdrop
+            // 1. Dynamic Ambient Backdrop (Time-of-Day + local wallpaper slideshow)
             AmbientBackdrop(
                 theme = activeTheme,
-                customWallpaperUrl = if (state.safeRecoveryMode) "" else state.config.customWallpaperUrl,
+                customWallpaperUrl = if (state.safeRecoveryMode) "" else state.activeWallpaperPath,
                 dimAlpha = state.config.wallpaperDimAlpha,
                 adaptiveFocusGlow = !state.safeRecoveryMode && state.config.adaptiveFocusGlow,
                 focusedAccentArgb = focusedAccent,
                 oledCalmMode = state.config.oledCalmMode,
             )
 
-            // 2. Main Living-Room Canvas (focus disabled while any modal/drawer is open so D-pad never leaks behind modals)
+            // 2. Main Living-Room Canvas (atomically disable focus while any modal/drawer is open so D-pad never leaks or shifts behind modals)
             CompositionLocalProvider(LocalTvInteractionEnabled provides !hasAnyModal) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .focusProperties { canFocus = !hasAnyModal }
                         .padding(horizontal = 44.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -132,6 +148,7 @@ fun LauncherHomeScreen(
                         weather = state.weather,
                         nowPlaying = state.nowPlaying,
                         isAudioActive = state.isAudioActive,
+                        sleepTimer = state.sleepTimer,
                         networkStatus = state.networkStatus,
                         accentColor = accentColor,
                         onOpenSearch = { viewModel.setOverlay(ActiveOverlay.SEARCH) },
@@ -155,7 +172,11 @@ fun LauncherHomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 CircularProgressIndicator(color = accentColor)
-                                Text("Loading your TV apps...", color = AuraColors.TextSecondary, fontSize = 14.sp)
+                                Text(
+                                    text = stringResource(R.string.loading_apps),
+                                    color = AuraColors.TextSecondary,
+                                    fontSize = 14.sp,
+                                )
                             }
                         }
                     } else {
@@ -186,23 +207,52 @@ fun LauncherHomeScreen(
                 }
             }
 
-            // 3. Modals & Studio Drawers
+            // 3. Modals & Studio Drawers with smooth transitions and strict focus isolation
             val overlayInteractive = state.actionDialogApp == null && state.appearanceDialogApp == null
-            CompositionLocalProvider(LocalTvInteractionEnabled provides overlayInteractive) {
-                when (state.activeOverlay) {
-                    ActiveOverlay.CUSTOMIZE -> CustomizeDrawer(
+
+            AnimatedVisibility(
+                visible = state.activeOverlay == ActiveOverlay.CUSTOMIZE,
+                enter = slideInHorizontally(tween(200)) { it / 3 } + fadeIn(tween(180)),
+                exit = slideOutHorizontally(tween(150)) { it / 3 } + fadeOut(tween(140)),
+            ) {
+                CompositionLocalProvider(
+                    LocalTvInteractionEnabled provides (overlayInteractive && state.activeOverlay == ActiveOverlay.CUSTOMIZE)
+                ) {
+                    CustomizeDrawer(
                         state = state,
                         viewModel = viewModel,
                         accentColor = accentColor,
                         onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
                     )
-                    ActiveOverlay.QUICK_CONTROLS -> QuickControlsPanel(
+                }
+            }
+
+            AnimatedVisibility(
+                visible = state.activeOverlay == ActiveOverlay.QUICK_CONTROLS,
+                enter = slideInHorizontally(tween(200)) { it / 3 } + fadeIn(tween(180)),
+                exit = slideOutHorizontally(tween(150)) { it / 3 } + fadeOut(tween(140)),
+            ) {
+                CompositionLocalProvider(
+                    LocalTvInteractionEnabled provides (overlayInteractive && state.activeOverlay == ActiveOverlay.QUICK_CONTROLS)
+                ) {
+                    QuickControlsPanel(
                         state = state,
                         viewModel = viewModel,
                         accentColor = accentColor,
                         onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
                     )
-                    ActiveOverlay.SEARCH -> SearchOverlay(
+                }
+            }
+
+            AnimatedVisibility(
+                visible = state.activeOverlay == ActiveOverlay.SEARCH,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(120)),
+            ) {
+                CompositionLocalProvider(
+                    LocalTvInteractionEnabled provides (overlayInteractive && state.activeOverlay == ActiveOverlay.SEARCH)
+                ) {
+                    SearchOverlay(
                         allApps = state.visibleApps,
                         config = state.config,
                         accentColor = accentColor,
@@ -211,7 +261,18 @@ fun LauncherHomeScreen(
                         onOpenActions = { viewModel.openAppActions(it, null) },
                         onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
                     )
-                    ActiveOverlay.ALL_APPS -> AllAppsOverlay(
+                }
+            }
+
+            AnimatedVisibility(
+                visible = state.activeOverlay == ActiveOverlay.ALL_APPS,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(120)),
+            ) {
+                CompositionLocalProvider(
+                    LocalTvInteractionEnabled provides (overlayInteractive && state.activeOverlay == ActiveOverlay.ALL_APPS)
+                ) {
+                    AllAppsOverlay(
                         allApps = state.allApps,
                         config = state.config,
                         accentColor = accentColor,
@@ -220,13 +281,23 @@ fun LauncherHomeScreen(
                         onOpenActions = { viewModel.openAppActions(it, null) },
                         onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
                     )
-                    ActiveOverlay.INPUTS -> InputsOverlay(
+                }
+            }
+
+            AnimatedVisibility(
+                visible = state.activeOverlay == ActiveOverlay.INPUTS,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(120)),
+            ) {
+                CompositionLocalProvider(
+                    LocalTvInteractionEnabled provides (overlayInteractive && state.activeOverlay == ActiveOverlay.INPUTS)
+                ) {
+                    InputsOverlay(
                         inputs = state.tvInputs,
                         accentColor = accentColor,
                         onSelectInput = { viewModel.openTvInput(it) },
-                        onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
+                        onClose = { viewModel.closeCurrentOverlay() },
                     )
-                    ActiveOverlay.NONE -> Unit
                 }
             }
 
@@ -318,6 +389,14 @@ private fun CinematicHomeContent(
     firstFocusRequester: FocusRequester,
     focusRestoreToken: Int,
 ) {
+    val shelfListState = rememberLazyListState()
+
+    LaunchedEffect(state.returnHomeFocusToken) {
+        if (state.returnHomeFocusToken > 0) {
+            runCatching { shelfListState.animateScrollToItem(0) }
+        }
+    }
+
     val focusedCategoryTitle = remember(state.focusedApp, state.focusedRowId, state.rows, state.config) {
         state.rows.firstOrNull { it.id == state.focusedRowId }?.title
             ?: state.focusedApp?.let { app ->
@@ -347,6 +426,7 @@ private fun CinematicHomeContent(
         )
     } else {
         LazyColumn(
+            state = shelfListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 2.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -458,23 +538,26 @@ private fun MinimalDockHomeContent(
     firstFocusRequester: FocusRequester,
     focusRestoreToken: Int,
 ) {
+    // Minute-aligned clock tick
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            nowMs = System.currentTimeMillis()
-            delay(1_000L)
+            val current = System.currentTimeMillis()
+            nowMs = current
+            val msToNextMinute = 60_000L - (current % 60_000L)
+            delay(msToNextMinute.coerceIn(500L, 60_000L))
         }
     }
 
     val clockPattern = if (state.config.use24HourClock) "HH:mm" else "h:mm"
-    val amPmPattern = "a"
-    val timeText = remember(nowMs / 1000L, clockPattern) {
+    val minuteBucket = nowMs / 60_000L
+    val timeText = remember(minuteBucket, clockPattern) {
         SimpleDateFormat(clockPattern, Locale.getDefault()).format(Date(nowMs))
     }
-    val amPmText = remember(nowMs / 60_000L) {
-        SimpleDateFormat(amPmPattern, Locale.getDefault()).format(Date(nowMs))
+    val amPmText = remember(minuteBucket) {
+        SimpleDateFormat("a", Locale.getDefault()).format(Date(nowMs))
     }
-    val fullDate = remember(nowMs / 60_000L) {
+    val fullDate = remember(minuteBucket) {
         SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date(nowMs))
     }
 
@@ -575,7 +658,7 @@ private fun MinimalDockHomeContent(
             }
 
             TvPillButton(
-                label = "All Apps",
+                label = stringResource(R.string.all_apps),
                 icon = Icons.Rounded.Apps,
                 onClick = { viewModel.setOverlay(ActiveOverlay.ALL_APPS) },
                 accentColor = accentColor,
@@ -686,19 +769,19 @@ private fun EmptyStateCard(
                 .padding(32.dp),
         ) {
             Text(
-                text = "No visible apps on home shelves",
+                text = stringResource(R.string.empty_home_title),
                 color = Color.White,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "All categories or apps may be hidden. Open All Apps or Customize to restore them.",
+                text = stringResource(R.string.empty_home_subtitle),
                 color = AuraColors.TextMuted,
                 fontSize = 13.sp,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvPillButton(label = "All Apps", icon = Icons.Rounded.Apps, onClick = onOpenAllApps, accentColor = accentColor)
-                TvPillButton(label = "Customize", icon = Icons.Rounded.Tune, onClick = onOpenCustomize, accentColor = accentColor)
+                TvPillButton(label = stringResource(R.string.all_apps), icon = Icons.Rounded.Apps, onClick = onOpenAllApps, accentColor = accentColor)
+                TvPillButton(label = stringResource(R.string.customize), icon = Icons.Rounded.Tune, onClick = onOpenCustomize, accentColor = accentColor)
             }
         }
     }

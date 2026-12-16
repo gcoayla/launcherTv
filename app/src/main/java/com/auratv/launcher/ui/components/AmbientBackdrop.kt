@@ -1,5 +1,6 @@
 package com.auratv.launcher.ui.components
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import com.auratv.launcher.model.WallpaperTheme
+import java.io.File
 
 @Composable
 fun AmbientBackdrop(
@@ -36,6 +38,22 @@ fun AmbientBackdrop(
     } else {
         Color(theme.primaryGlowArgb)
     }
+
+    val animatedTop by animateColorAsState(
+        targetValue = Color(theme.backgroundTopArgb),
+        animationSpec = tween(durationMillis = 800),
+        label = "bgTop",
+    )
+    val animatedMid by animateColorAsState(
+        targetValue = Color(theme.backgroundMidArgb),
+        animationSpec = tween(durationMillis = 800),
+        label = "bgMid",
+    )
+    val animatedBottom by animateColorAsState(
+        targetValue = Color(theme.backgroundBottomArgb),
+        animationSpec = tween(durationMillis = 800),
+        label = "bgBottom",
+    )
 
     val animatedPrimaryGlow by animateColorAsState(
         targetValue = targetGlow,
@@ -66,29 +84,32 @@ fun AmbientBackdrop(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 1. Base multi-stop theme atmospheric gradient
+        // 1. Base multi-stop theme atmospheric gradient (smoothly crossfades across Time-of-Day transitions)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(
-                            Color(theme.backgroundTopArgb),
-                            Color(theme.backgroundMidArgb),
-                            Color(theme.backgroundBottomArgb),
-                        )
+                        colors = listOf(animatedTop, animatedMid, animatedBottom),
                     )
                 )
         )
 
-        // 2. Optional custom wallpaper image (gracefully falls back to gradient on failure)
-        if (customWallpaperUrl.isNotBlank()) {
-            AsyncImage(
-                model = customWallpaperUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+        // 2. Optional custom wallpaper image (local file or URL) with smooth crossfade
+        Crossfade(
+            targetState = customWallpaperUrl.trim(),
+            animationSpec = tween(durationMillis = 750),
+            label = "wallpaperCrossfade",
+        ) { path ->
+            if (path.isNotBlank()) {
+                val model: Any = if (path.startsWith("/")) File(path) else path
+                AsyncImage(
+                    model = model,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         // 3. Subtle slowly-breathing ambient aurora light washes

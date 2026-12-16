@@ -88,6 +88,15 @@ object NowPlayingBridge {
         }.getOrDefault(false)
     }
 
+    fun pauseIfPlaying(): Boolean {
+        val ctrl = activeController ?: return false
+        if (ctrl.playbackState?.state != PlaybackState.STATE_PLAYING) return false
+        return runCatching {
+            ctrl.transportControls.pause()
+            true
+        }.getOrDefault(false)
+    }
+
     fun skipNext(): Boolean {
         val ctrl = activeController ?: return false
         return runCatching {

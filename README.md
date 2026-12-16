@@ -1,35 +1,75 @@
 # Aura TV Launcher
 
-A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with **Kotlin** and **Jetpack Compose** (`minSdk 24` / Android 7.0+, ~1.5 MB R8-minified release APK).
+A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with **Kotlin** and **Jetpack Compose** (`minSdk 24` / Android 7.0+, **~1.55 MB** R8-minified release APK, **~35 MB** RAM footprint).
+
+## Live Feature Previews
+
+### Layouts, Auto Time-of-Day Themes & Local Wallpapers
+![Layouts and Themes Demo](docs/media/demo-layouts-themes.gif)
+
+### Sleep Timer, Living Room Controls, Custom Remote Shortcuts & Localization
+![Living Room Controls and Remote Shortcuts Demo](docs/media/demo-controls-shortcuts.gif)
+
+## Screenshots
+
+| Cinematic Home | Minimal Dock |
+| :---: | :---: |
+| ![Cinematic Home](docs/media/home-cinematic.png) | ![Minimal Dock](docs/media/home-minimal-dock.png) |
+
+| Living Room Controls & Sleep Timer | Auto Time-of-Day Themes |
+| :---: | :---: |
+| ![Quick Controls and Sleep Timer](docs/media/quick-controls-sleep.png) | ![Auto Time-of-Day Themes](docs/media/customize-time-of-day.png) |
+
+| Custom Remote Shortcuts | Built-in D-Pad Keyboard |
+| :---: | :---: |
+| ![Custom Remote Shortcuts](docs/media/remote-shortcuts.png) | ![D-Pad Remote Keyboard](docs/media/custom-keyboard.png) |
+
+---
 
 ## Features
 
 - **3 Live-Switchable Layouts:**
-  - **Cinematic** — Hero spotlight header with smooth horizontal app shelves
-  - **Minimal Dock** — Large ambient clock centerpiece with floating bottom dock
+  - **Cinematic** — Hero spotlight header with smooth horizontal app shelves and Back-to-top focus jump
+  - **Minimal Dock** — Large ambient centerpiece clock with floating bottom dock
   - **Compact Grid** — Filterable multi-column app grid
-- **Ambient Backdrop & Themes:** 6 curated dark themes (`Midnight Aurora`, `Cinema Amber`, `Oceanic Dusk`, `Crimson Noir`, `Emerald Mist`, `Carbon OLED`), adaptive radial focus glow extracted from app artwork via AndroidX Palette, dimming control, and **OLED Calm / Low-Power Mode**.
-- **Custom App Icons, Banners & Renaming:** Hold **OK** or press **Menu** on any tile to customize its display name, pick from 6 studio banner backdrops, 10 vector studio emblems, 8 glow accent colors, or drop local PNG/JPG/WebP artwork into:
-  - `/sdcard/Android/data/com.auratv.launcher/files/banners/<package>.png`
-  - `/sdcard/Android/data/com.auratv.launcher/files/icons/<package>.png`
-- **Organization & Navigation:** Favorites pinning, interactive Left/Right row reordering, smart auto-categorization (Streaming, Music, Games, Utilities), custom shelves, hidden-app vault, sideloaded mobile app support, D-pad Search keyboard, and filterable/sortable All Apps drawer.
-- **Minimal Cinema Header & Living Room Controls:** Quiet 3-icon header with live **Open-Meteo weather** (no API key required) and **Now Playing** album art pill; quick controls drawer with media playback, Volume/Mute, 1-click **Ambient Mode** (launches Google Backdrop screensaver), Bluetooth audio, Display & Sound, HDMI/TV Inputs, RAM/Storage/LAN IP vitals, and System Settings.
-- **Watch Next / Continue Watching:** Reads Android TV's `watch_next_program` provider when granted/available and deep-links straight into episodes & movies.
-- **Zero-Brick Safety Architecture:** Never disables system apps on its own, includes an optional non-destructive Accessibility Home handler (`HomeButtonAccessibilityService`), local JSON backup/restore, and an automatic Safe Recovery Mode banner if consecutive startup crashes ever occur.
+- **Auto Time-of-Day Themes & Custom Wallpapers:**
+  - Automatically shifts moods across **Day (06:00–17:59)**, **Evening (18:00–21:59)**, and **Late Night (22:00–05:59)** (enabled by default, every slot configurable across 6 curated dark themes: `Midnight Aurora`, `Cinema Amber`, `Oceanic Dusk`, `Crimson Noir`, `Emerald Mist`, `Carbon OLED`).
+  - Adaptive radial focus glow extracted from app artwork via AndroidX Palette, colored focus halo around active tiles, backdrop dimming, and **OLED Calm / Low-Power Mode**.
+  - **Local Custom Wallpapers & Slideshow:** Drop PNG/JPG/WebP images into `/sdcard/Android/data/com.auratv.launcher/files/wallpapers/` to pick them in **Customize → Style** or enable 5-minute smooth crossfade rotation.
+- **Sleep Timer (Ambient Mode or Power Off TV):**
+  - 1-tap `15m / 30m / 45m / 60m / 90m` timer with `+15m` extend, compact header countdown badge (`🌙 28m`), 60-second warning toast, safe media pause, and choice between **Enter Ambient Mode** (Google Backdrop) or **Power Off TV** (via the optional non-destructive Accessibility handler on Android 9+).
+  - Continues counting down cleanly even while streaming in Netflix, YouTube, or other apps.
+- **Custom Remote Shortcuts:**
+  - Bind **Red, Green, Yellow, Blue, Channel Up/Down, Info, Favorites/Star, and Menu** remote keys in **Customize → Remote** to Living Room Controls, Customize, Search, All Apps, TV Inputs, Ambient Mode, Sleep Timer (+30m), OLED Calm toggle, System Settings, or **launch any installed app directly**.
+- **Custom App Icons, Banners & Renaming:**
+  - Hold **OK** or press **Menu** on any tile to rename it, pick from 6 studio banner backdrops, 10 vector studio emblems, 8 glow accent colors, or drop local PNG/JPG/WebP artwork into:
+    - `/sdcard/Android/data/com.auratv.launcher/files/banners/<package>.png`
+    - `/sdcard/Android/data/com.auratv.launcher/files/icons/<package>.png`
+- **Minimal Cinema Header & Worldwide Weather:**
+  - Quiet 3-icon header with live **Open-Meteo weather** (no API key, worldwide D-pad city search + day/night/rain/storm/snow/fog icons), live **Now Playing** album art pill, active **Sleep Timer** badge, and minute-aligned clock.
+  - Built-in D-pad keyboards for **Custom Header Title**, **Custom Shelf Names**, and **Weather City Search**.
+- **Performance & Bilingual Support:**
+  - Foreground-gated background polling (zero idle polling while streaming), minute-aligned clock tickers, event-driven app refresh via `PackageChangeReceiver`, and automatic **English & Spanish (`es`)** localization.
+- **Watch Next / Continue Watching:**
+  - Reads Android TV's `watch_next_program` provider when available and deep-links straight into episodes & movies.
+- **Zero-Brick Safety & Portable Backups:**
+  - Never disables system apps on its own, includes an optional non-destructive Accessibility handler (`HomeButtonAccessibilityService`), portable JSON backup/restore in `/sdcard/Android/data/com.auratv.launcher/files/backups/aura_tv_backup.json`, and an automatic Safe Recovery Mode banner if startup crashes ever occur.
+
+---
 
 ## Building Locally
 
 Requires **JDK 17** and the **Android SDK** (`compileSdk 36`).
 
 ```bash
-# Run unit tests
+# Run unit tests (25 unit tests)
 ./gradlew testDebugUnitTest testReleaseUnitTest
 
 # Build debug APK
 ./gradlew assembleDebug
 
-# Build R8-minified release APK
-./gradlew assembleRelease
+# Build R8-minified release APK + lint check
+./gradlew lintRelease assembleRelease
 ```
 
 ### Release Signing (Optional)
@@ -60,7 +100,7 @@ adb shell cmd package set-home-activity com.auratv.launcher/.MainActivity
 
 ### Rollback / Safe Recovery
 
-- If using the built-in Accessibility Home Handler, simply turn it off in **Android TV Settings → Accessibility**.
+- If using the built-in Accessibility Home & Sleep Handler, simply turn it off in **Android TV Settings → Accessibility**.
 - To restore another installed launcher via ADB:
   ```bash
   adb shell cmd package set-home-activity <other.launcher.pkg>/.MainActivity

@@ -36,7 +36,16 @@ object LauncherConfigCodec {
     }
 
     fun sanitize(config: LauncherConfig): LauncherConfig {
+        val validThemeIds = com.auratv.launcher.model.WallpaperThemes.all.map { it.id }.toSet()
         return config.copy(
+            themeId = config.themeId.takeIf { it in validThemeIds }
+                ?: com.auratv.launcher.model.WallpaperThemes.MIDNIGHT_AURORA.id,
+            dayThemeId = config.dayThemeId.takeIf { it in validThemeIds }
+                ?: com.auratv.launcher.model.WallpaperThemes.OCEANIC_DUSK.id,
+            eveningThemeId = config.eveningThemeId.takeIf { it in validThemeIds }
+                ?: com.auratv.launcher.model.WallpaperThemes.CINEMA_AMBER.id,
+            nightThemeId = config.nightThemeId.takeIf { it in validThemeIds }
+                ?: com.auratv.launcher.model.WallpaperThemes.CARBON_OLED.id,
             wallpaperDimAlpha = config.wallpaperDimAlpha.coerceIn(0.05f, 0.88f),
             cardCornerRadiusDp = config.cardCornerRadiusDp.coerceIn(4, 28),
             greetingText = config.greetingText.take(40).ifBlank { "Aura TV" },
@@ -49,6 +58,9 @@ object LauncherConfigCodec {
                 .mapValues { it.value.trim() }
                 .filterValues { it.isNotBlank() },
             customAppIcons = config.customAppIcons
+                .mapValues { it.value.trim() }
+                .filterValues { it.isNotBlank() },
+            remoteShortcuts = config.remoteShortcuts
                 .mapValues { it.value.trim() }
                 .filterValues { it.isNotBlank() },
         )

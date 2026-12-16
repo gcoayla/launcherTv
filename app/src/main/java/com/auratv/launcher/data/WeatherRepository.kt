@@ -20,6 +20,7 @@ private data class OpenMeteoForecastResponse(
 private data class OpenMeteoCurrent(
     @SerialName("temperature_2m") val temperature2m: Double? = null,
     @SerialName("weather_code") val weatherCode: Int? = null,
+    @SerialName("is_day") val isDay: Int? = null,
 )
 
 @Serializable
@@ -58,7 +59,7 @@ class WeatherRepository {
     ): WeatherSnapshot? = withContext(Dispatchers.IO) {
         runCatching {
             val endpoint = "https://api.open-meteo.com/v1/forecast" +
-                "?latitude=$latitude&longitude=$longitude&current=temperature_2m,weather_code&timezone=auto"
+                "?latitude=$latitude&longitude=$longitude&current=temperature_2m,weather_code,is_day&timezone=auto"
             val body = httpGet(endpoint) ?: return@runCatching null
             val parsed = json.decodeFromString<OpenMeteoForecastResponse>(body)
             val current = parsed.current ?: return@runCatching null
@@ -68,6 +69,7 @@ class WeatherRepository {
                 weatherCode = current.weatherCode ?: 0,
                 cityName = cityName,
                 fetchedAtMs = System.currentTimeMillis(),
+                isDay = (current.isDay ?: 1) != 0,
             )
         }.getOrNull()
     }

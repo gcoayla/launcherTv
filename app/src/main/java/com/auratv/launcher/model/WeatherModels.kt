@@ -3,12 +3,24 @@ package com.auratv.launcher.model
 import androidx.compose.runtime.Immutable
 import kotlin.math.roundToInt
 
+enum class WeatherVisual {
+    CLEAR_DAY,
+    CLEAR_NIGHT,
+    PARTLY_CLOUDY,
+    CLOUDY,
+    FOG,
+    RAIN,
+    SNOW,
+    STORM,
+}
+
 @Immutable
 data class WeatherSnapshot(
     val temperatureC: Double,
     val weatherCode: Int,
     val cityName: String,
     val fetchedAtMs: Long,
+    val isDay: Boolean = true,
 ) {
     fun formattedTemperature(useFahrenheit: Boolean): String {
         val value = if (useFahrenheit) (temperatureC * 9.0 / 5.0) + 32.0 else temperatureC
@@ -18,6 +30,9 @@ data class WeatherSnapshot(
 
     val conditionLabel: String
         get() = WeatherCodeMapper.labelFor(weatherCode)
+
+    val visual: WeatherVisual
+        get() = WeatherCodeMapper.visualFor(weatherCode, isDay)
 }
 
 @Immutable
@@ -51,5 +66,16 @@ object WeatherCodeMapper {
         95 -> "Thunderstorm"
         96, 99 -> "Storm & Hail"
         else -> "Ambient"
+    }
+
+    fun visualFor(wmoCode: Int, isDay: Boolean = true): WeatherVisual = when (wmoCode) {
+        0, 1 -> if (isDay) WeatherVisual.CLEAR_DAY else WeatherVisual.CLEAR_NIGHT
+        2 -> WeatherVisual.PARTLY_CLOUDY
+        3 -> WeatherVisual.CLOUDY
+        45, 48 -> WeatherVisual.FOG
+        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> WeatherVisual.RAIN
+        71, 73, 75, 77, 85, 86 -> WeatherVisual.SNOW
+        95, 96, 99 -> WeatherVisual.STORM
+        else -> if (isDay) WeatherVisual.PARTLY_CLOUDY else WeatherVisual.CLEAR_NIGHT
     }
 }

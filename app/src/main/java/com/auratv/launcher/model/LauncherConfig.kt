@@ -66,10 +66,15 @@ object BuiltInCategories {
 @Serializable
 @Immutable
 data class LauncherConfig(
-    val configVersion: Int = 1,
+    val configVersion: Int = 2,
     val layoutMode: LayoutMode = LayoutMode.CINEMATIC,
     val themeId: String = WallpaperThemes.MIDNIGHT_AURORA.id,
+    val autoThemeByTimeOfDay: Boolean = true,
+    val dayThemeId: String = WallpaperThemes.OCEANIC_DUSK.id,
+    val eveningThemeId: String = WallpaperThemes.CINEMA_AMBER.id,
+    val nightThemeId: String = WallpaperThemes.CARBON_OLED.id,
     val customWallpaperUrl: String = "",
+    val rotateLocalWallpapers: Boolean = false,
     val wallpaperDimAlpha: Float = 0.38f,
     val adaptiveFocusGlow: Boolean = true,
     val cardStyle: CardStyle = CardStyle.BANNER_16_9,
@@ -91,6 +96,8 @@ data class LauncherConfig(
     val showNowPlayingPill: Boolean = true,
     val focusSoundEffects: Boolean = false,
     val oledCalmMode: Boolean = false,
+    val sleepTimerAction: SleepTimerAction = SleepTimerAction.AMBIENT_MODE,
+    val remoteShortcuts: Map<String, String> = RemoteShortcutTokens.defaultBindings,
     val pinnedPackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
     val appCategoryOverrides: Map<String, String> = emptyMap(),

@@ -23,7 +23,9 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Memory
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SettingsInputHdmi
 import androidx.compose.material.icons.rounded.SkipNext
@@ -52,15 +55,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auratv.launcher.R
+import com.auratv.launcher.model.SleepTimerAction
 import com.auratv.launcher.ui.ActiveOverlay
 import com.auratv.launcher.ui.LauncherUiState
 import com.auratv.launcher.ui.LauncherViewModel
 import com.auratv.launcher.ui.theme.AuraColors
 import java.util.Locale
+
+private val SleepDurationsMinutes = listOf(15, 30, 45, 60, 90)
 
 @Composable
 fun QuickControlsPanel(
@@ -98,7 +106,7 @@ fun QuickControlsPanel(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Living Room Controls",
+                        text = stringResource(R.string.quick_controls_title),
                         color = Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -110,7 +118,7 @@ fun QuickControlsPanel(
                     )
                 }
                 TvPillButton(
-                    label = "Done",
+                    label = stringResource(R.string.done),
                     icon = Icons.Rounded.Close,
                     accentColor = accentColor,
                     compact = true,
@@ -123,7 +131,7 @@ fun QuickControlsPanel(
                 contentPadding = PaddingValues(bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 0. Primary Launcher & TV Hub Actions (Customize + HDMI Inputs / System Settings)
+                // 0. Primary Launcher & TV Hub Actions (Customize + System Settings)
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -131,18 +139,18 @@ fun QuickControlsPanel(
                     ) {
                         QuickActionTile(
                             icon = Icons.Rounded.Tune,
-                            title = "Customize Aura TV",
-                            subtitle = "Theme, layout & shelves",
+                            title = stringResource(R.string.customize_launcher_title),
+                            subtitle = stringResource(R.string.customize_launcher_subtitle),
                             accentColor = accentColor,
-                            onClick = { viewModel.setOverlay(ActiveOverlay.CUSTOMIZE) },
+                            onClick = { viewModel.setOverlay(ActiveOverlay.CUSTOMIZE, rememberParent = true) },
                             modifier = Modifier
                                 .weight(1f)
                                 .focusRequester(firstFocus),
                         )
                         QuickActionTile(
                             icon = Icons.Rounded.Settings,
-                            title = "System Settings",
-                            subtitle = "Android TV settings",
+                            title = stringResource(R.string.system_settings_title),
+                            subtitle = stringResource(R.string.system_settings_subtitle),
                             accentColor = accentColor,
                             onClick = {
                                 onClose()
@@ -153,7 +161,141 @@ fun QuickControlsPanel(
                     }
                 }
 
-                // 1. Now Playing & Universal TV Media Controls
+                // 1. Sleep Timer Card (Easy 1-tap duration + Enter Ambient vs Power Off TV)
+                item {
+                    val timer = state.sleepTimer
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                if (timer.isActive) accentColor.copy(alpha = 0.12f)
+                                else Color.White.copy(alpha = 0.06f)
+                            )
+                            .border(
+                                1.dp,
+                                if (timer.isActive) accentColor.copy(alpha = 0.55f) else AuraColors.GlassBorder,
+                                RoundedCornerShape(18.dp),
+                            )
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = null,
+                                tint = if (timer.isFinalWarning) AuraColors.Warning else accentColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.section_sleep_timer),
+                                    color = accentColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                )
+                                Text(
+                                    text = if (timer.isActive) {
+                                        "${timer.formattedDetailed()} · ${timer.action.displayName}"
+                                    } else {
+                                        stringResource(R.string.off)
+                                    },
+                                    color = if (timer.isActive) Color.White else AuraColors.TextMuted,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (timer.isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            }
+                        }
+
+                        // Duration presets row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SleepDurationsMinutes.forEach { mins ->
+                                TvPillButton(
+                                    label = "${mins}m",
+                                    isActive = timer.isActive && timer.totalMinutes == mins,
+                                    accentColor = accentColor,
+                                    compact = true,
+                                    onClick = { viewModel.startSleepTimer(mins) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        if (timer.isActive) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                TvPillButton(
+                                    label = "+15m",
+                                    icon = Icons.Rounded.Add,
+                                    accentColor = accentColor,
+                                    compact = true,
+                                    onClick = { viewModel.extendSleepTimer(15) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TvPillButton(
+                                    label = stringResource(R.string.cancel),
+                                    icon = Icons.Rounded.Close,
+                                    accentColor = AuraColors.Warning,
+                                    compact = true,
+                                    onClick = { viewModel.cancelSleepTimer() },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        // End action chooser: Enter Ambient vs Power Off TV
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = stringResource(R.string.sleep_timer_when_ends),
+                                color = AuraColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                TvPillButton(
+                                    label = stringResource(R.string.sleep_action_ambient),
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    isActive = state.config.sleepTimerAction == SleepTimerAction.AMBIENT_MODE,
+                                    accentColor = accentColor,
+                                    compact = true,
+                                    onClick = { viewModel.setSleepTimerAction(SleepTimerAction.AMBIENT_MODE) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TvPillButton(
+                                    label = stringResource(R.string.sleep_action_power_off),
+                                    icon = Icons.Rounded.PowerSettingsNew,
+                                    isActive = state.config.sleepTimerAction == SleepTimerAction.POWER_OFF,
+                                    accentColor = accentColor,
+                                    compact = true,
+                                    onClick = { viewModel.setSleepTimerAction(SleepTimerAction.POWER_OFF) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (state.config.sleepTimerAction == SleepTimerAction.POWER_OFF && !state.isAccessibilityEnabled) {
+                                Text(
+                                    text = stringResource(R.string.sleep_power_off_hint),
+                                    color = AuraColors.Warning.copy(alpha = 0.9f),
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 2. Now Playing & Universal TV Media Controls
                 item {
                     val np = state.nowPlaying
                     Column(
@@ -282,10 +424,10 @@ fun QuickControlsPanel(
                     }
                 }
 
-                // 2. Quick Living-Room Action Tiles (2x3 Grid)
+                // 3. Quick Living-Room Action Tiles (2x3 Grid)
                 item {
                     Text(
-                        text = "QUICK ACTIONS",
+                        text = stringResource(R.string.section_quick_actions),
                         color = accentColor,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -300,8 +442,8 @@ fun QuickControlsPanel(
                         ) {
                             QuickActionTile(
                                 icon = Icons.Rounded.AutoAwesome,
-                                title = "Ambient Mode",
-                                subtitle = "Start photo slideshow",
+                                title = stringResource(R.string.ambient_mode_title),
+                                subtitle = stringResource(R.string.ambient_mode_subtitle),
                                 accentColor = accentColor,
                                 onClick = {
                                     onClose()
@@ -311,8 +453,8 @@ fun QuickControlsPanel(
                             )
                             QuickActionTile(
                                 icon = Icons.Rounded.BluetoothAudio,
-                                title = "Bluetooth Audio",
-                                subtitle = "Headphones & speakers",
+                                title = stringResource(R.string.bluetooth_audio_title),
+                                subtitle = stringResource(R.string.bluetooth_audio_subtitle),
                                 accentColor = accentColor,
                                 onClick = {
                                     onClose()
@@ -327,7 +469,7 @@ fun QuickControlsPanel(
                         ) {
                             QuickActionTile(
                                 icon = Icons.Rounded.Wifi,
-                                title = "Network",
+                                title = stringResource(R.string.network_title),
                                 subtitle = state.deviceVitals.localIpAddress,
                                 accentColor = accentColor,
                                 onClick = {
@@ -338,8 +480,8 @@ fun QuickControlsPanel(
                             )
                             QuickActionTile(
                                 icon = Icons.Rounded.Tv,
-                                title = "Display & Sound",
-                                subtitle = "Picture & audio prefs",
+                                title = stringResource(R.string.display_sound_title),
+                                subtitle = stringResource(R.string.display_sound_subtitle),
                                 accentColor = accentColor,
                                 onClick = {
                                     onClose()
@@ -354,16 +496,16 @@ fun QuickControlsPanel(
                         ) {
                             QuickActionTile(
                                 icon = Icons.Rounded.SettingsInputHdmi,
-                                title = if (state.tvInputs.isNotEmpty()) "TV Inputs (${state.tvInputs.size})" else "TV Inputs",
-                                subtitle = "HDMI & sources",
+                                title = if (state.tvInputs.isNotEmpty()) "${stringResource(R.string.tv_inputs_title)} (${state.tvInputs.size})" else stringResource(R.string.tv_inputs_title),
+                                subtitle = stringResource(R.string.tv_inputs_subtitle),
                                 accentColor = accentColor,
-                                onClick = { viewModel.setOverlay(ActiveOverlay.INPUTS) },
+                                onClick = { viewModel.setOverlay(ActiveOverlay.INPUTS, rememberParent = true) },
                                 modifier = Modifier.weight(1f),
                             )
                             QuickActionTile(
                                 icon = Icons.Rounded.AutoAwesome,
-                                title = "Screensaver Setup",
-                                subtitle = "Google Backdrop prefs",
+                                title = stringResource(R.string.screensaver_setup_title),
+                                subtitle = stringResource(R.string.screensaver_setup_subtitle),
                                 accentColor = accentColor,
                                 onClick = {
                                     onClose()
@@ -375,10 +517,10 @@ fun QuickControlsPanel(
                     }
                 }
 
-                // 3. Comfort & OLED Toggles
+                // 4. Comfort & OLED Toggles
                 item {
                     Text(
-                        text = "TV COMFORT",
+                        text = stringResource(R.string.section_tv_comfort),
                         color = accentColor,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -411,7 +553,7 @@ fun QuickControlsPanel(
                     }
                 }
 
-                // 4. Device Vitals Card
+                // 5. Device Vitals Card
                 item {
                     val v = state.deviceVitals
                     Column(
@@ -425,14 +567,14 @@ fun QuickControlsPanel(
                     ) {
                         VitalMeterRow(
                             icon = Icons.Rounded.Memory,
-                            label = "Memory (RAM)",
+                            label = stringResource(R.string.memory_ram),
                             valueText = "${v.usedRamMb} / ${v.totalRamMb} MB",
                             fraction = v.ramUsageFraction,
                             accentColor = accentColor,
                         )
                         VitalMeterRow(
                             icon = Icons.Rounded.Storage,
-                            label = "Storage Free",
+                            label = stringResource(R.string.storage_free),
                             valueText = String.format(Locale.US, "%.1f GB free / %.1f GB", v.freeStorageGb, v.totalStorageGb),
                             fraction = v.storageUsedFraction,
                             accentColor = accentColor,

@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -175,6 +176,12 @@ fun AppCard(
             modifier = Modifier
                 .width(baseWidth)
                 .height(baseHeight)
+                .shadow(
+                    elevation = if (isFocused || isReordering) 18.dp else 0.dp,
+                    shape = cardShape,
+                    ambientColor = if (isReordering) AuraColors.Warning else accent,
+                    spotColor = if (isReordering) AuraColors.Warning else accent,
+                )
                 .focusRequester(internalRequester)
                 .clip(cardShape)
                 .border(
@@ -186,7 +193,7 @@ fun AppCard(
                     val focusedNow = state.isFocused || state.hasFocus
                     val newlyFocused = focusedNow && !isFocused
                     isFocused = focusedNow
-                    if (newlyFocused) {
+                    if (newlyFocused && interactionEnabled) {
                         if (focusSoundEnabled) {
                             hostView.playSoundEffect(SoundEffectConstants.CLICK)
                         }
@@ -216,13 +223,6 @@ fun AppCard(
                                 if (event.type == KeyEventType.KeyUp) onReorderDone()
                                 return@onPreviewKeyEvent true
                             }
-                        }
-                        return@onPreviewKeyEvent true
-                    }
-
-                    if (keyCode == KeyEvent.KEYCODE_MENU) {
-                        if (event.type == KeyEventType.KeyUp) {
-                            onLongClick()
                         }
                         return@onPreviewKeyEvent true
                     }
@@ -268,8 +268,8 @@ fun AppCard(
                 ),
         ) {
             when {
-                // 1. Custom Banner Image (URL or local file in /sdcard/AuraTV/banners/)
-                cardStyle == CardStyle.BANNER_16_9 && bannerImageModel != null -> {
+                // 1. Custom Banner Image (URL or local file — works in both 16:9 and Square Tile modes)
+                bannerImageModel != null -> {
                     AsyncImage(
                         model = bannerImageModel,
                         contentDescription = displayLabel,
@@ -370,7 +370,7 @@ fun AppCard(
                 }
             }
 
-            // Specular focus sheen
+            // Specular focus sheen + subtle accent halo tint
             if (isFocused) {
                 Box(
                     modifier = Modifier
@@ -378,9 +378,9 @@ fun AppCard(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.16f),
+                                    Color.White.copy(alpha = 0.18f),
                                     Color.Transparent,
-                                    Color.Black.copy(alpha = 0.20f),
+                                    accent.copy(alpha = 0.24f),
                                 )
                             )
                         )

@@ -1,0 +1,78 @@
+<resources>
+    <string name="app_name">Aura TV</string>
+    <string name="accessibility_service_label">Aura TV — Botón Inicio y Apagado</string>
+    <string name="accessibility_service_description">Asistente opcional y no destructivo: redirige el botón Inicio a Aura TV sin desactivar el launcher original y permite que el temporizador apague la TV limpiamente. Desactívalo cuando quieras para volver al launcher original.</string>
+    <string name="now_playing_service_label">Aura TV — Barra de Reproducción</string>
+
+    <!-- Common -->
+    <string name="done">Listo</string>
+    <string name="cancel">Cancelar</string>
+    <string name="clear">Limpiar</string>
+    <string name="search">Buscar</string>
+    <string name="all_apps">Todas las apps</string>
+    <string name="customize">Personalizar</string>
+    <string name="off">Apagado</string>
+    <string name="on">Activo</string>
+    <string name="loading_apps">Cargando tus apps de TV…</string>
+
+    <!-- Top Status Bar -->
+    <string name="header_controls_desc">Controles, Personalizar y Ajustes</string>
+    <string name="now_playing_fallback">Reproduciendo</string>
+    <string name="sleep_pill_prefix">Apagado</string>
+
+    <!-- Quick Controls -->
+    <string name="quick_controls_title">Controles de Sala</string>
+    <string name="customize_launcher_title">Personalizar Aura TV</string>
+    <string name="customize_launcher_subtitle">Tema, diseño y filas</string>
+    <string name="system_settings_title">Ajustes del Sistema</string>
+    <string name="system_settings_subtitle">Configuración Android TV</string>
+    <string name="section_sleep_timer">TEMPORIZADOR DE APAGADO</string>
+    <string name="sleep_timer_when_ends">Al terminar</string>
+    <string name="sleep_action_ambient">Modo Ambiente</string>
+    <string name="sleep_action_power_off">Apagar TV</string>
+    <string name="sleep_power_off_hint">Activa el Asistente de Accesibilidad en Seguridad para apagar la TV (si no, inicia Modo Ambiente).</string>
+    <string name="section_quick_actions">ACCIONES RÁPIDAS</string>
+    <string name="ambient_mode_title">Modo Ambiente</string>
+    <string name="ambient_mode_subtitle">Iniciar galería de fotos</string>
+    <string name="bluetooth_audio_title">Audio Bluetooth</string>
+    <string name="bluetooth_audio_subtitle">Audífonos y parlantes</string>
+    <string name="network_title">Red</string>
+    <string name="display_sound_title">Imagen y Sonido</string>
+    <string name="display_sound_subtitle">Preferencias de pantalla</string>
+    <string name="tv_inputs_title">Entradas TV</string>
+    <string name="tv_inputs_subtitle">HDMI y fuentes</string>
+    <string name="screensaver_setup_title">Protector de Pantalla</string>
+    <string name="screensaver_setup_subtitle">Google Backdrop</string>
+    <string name="section_tv_comfort">CONFORT TV</string>
+    <string name="memory_ram">Memoria (RAM)</string>
+    <string name="storage_free">Almacenamiento libre</string>
+
+    <!-- Customize Drawer -->
+    <string name="customize_subtitle">Los cambios se previsualizan en vivo</string>
+    <string name="tab_style">Estilo</string>
+    <string name="tab_cards">Tarjetas</string>
+    <string name="tab_header">Barra</string>
+    <string name="tab_rows">Filas</string>
+    <string name="tab_remote">Control</string>
+    <string name="tab_safety">Seguridad</string>
+
+    <string name="section_layout_mode">DISEÑO DE INICIO</string>
+    <string name="section_time_of_day">TEMAS SEGÚN LA HORA</string>
+    <string name="auto_theme_title">Cambiar tema según la hora</string>
+    <string name="auto_theme_subtitle">Adapta automáticamente Día, Tarde y Noche</string>
+    <string name="section_ambient_theme">TEMA AMBIENTE MANUAL</string>
+    <string name="section_local_wallpapers">FONDOS PERSONALIZADOS</string>
+    <string name="wallpaper_slideshow_title">Rotar fondos locales</string>
+    <string name="wallpaper_slideshow_subtitle">Cambia imágenes de la carpeta wallpapers cada 5 min</string>
+    <string name="rescan_wallpapers">Reescanear carpeta</string>
+    <string name="clear_wallpaper">Usar degradado ambiente</string>
+    <string name="section_atmosphere">ATMÓSFERA</string>
+    <string name="section_remote_shortcuts">ATAJOS DEL CONTROL REMOTO</string>
+    <string name="remote_shortcuts_hint">Asigna botones de color, canal, info, guía o menú a acciones rápidas o cualquier app instalada.</string>
+    <string name="reset_shortcuts">Restablecer atajos</string>
+    <string name="custom_title_button">Título personalizado…</string>
+    <string name="search_any_city_button">Buscar cualquier ciudad…</string>
+    <string name="custom_shelf_button">Fila personalizada…</string>
+    <string name="empty_home_title">No hay apps visibles en inicio</string>
+    <string name="empty_home_subtitle">Todas las categorías o apps están ocultas. Abre Todas las apps o Personalizar para restaurarlas.</string>
+</resources>

@@ -18,6 +18,12 @@ data class NetworkStatus(
     val transportLabel: String,
 )
 
+enum class SleepPowerResult {
+    POWERED_OFF_VIA_ACCESSIBILITY,
+    FALLBACK_AMBIENT_MODE,
+    FAILED,
+}
+
 object SafeIntents {
 
     fun launchApp(context: Context, app: AppItem): Result<Unit> {
@@ -93,6 +99,18 @@ object SafeIntents {
             Intent(Settings.ACTION_DREAM_SETTINGS),
         )
         return tryStartFirst(context, candidates, "Could not start Ambient Screensaver")
+    }
+
+    fun powerOffOrSleepTv(context: Context): SleepPowerResult {
+        if (HomeButtonAccessibilityService.performTvSleep()) {
+            return SleepPowerResult.POWERED_OFF_VIA_ACCESSIBILITY
+        }
+        val ambientRes = startAmbientScreensaver(context)
+        return if (ambientRes.isSuccess) {
+            SleepPowerResult.FALLBACK_AMBIENT_MODE
+        } else {
+            SleepPowerResult.FAILED
+        }
     }
 
     fun openScreensaverSettings(context: Context): Result<Unit> {

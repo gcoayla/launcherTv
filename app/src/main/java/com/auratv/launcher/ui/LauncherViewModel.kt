@@ -8,12 +8,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.auratv.launcher.data.AppArtwork
 import com.auratv.launcher.data.AppRepository
+import com.auratv.launcher.data.BackupStorageHelper
 import com.auratv.launcher.data.ConfigRepository
 import com.auratv.launcher.data.DeviceStatsRepository
 import com.auratv.launcher.data.LauncherConfigCodec
 import com.auratv.launcher.data.LauncherRowsBuilder
 import com.auratv.launcher.data.PackageChangeReceiver
 import com.auratv.launcher.data.TvInputRepository
+import com.auratv.launcher.data.WallpaperStorageHelper
 import com.auratv.launcher.data.WatchNextRepository
 import com.auratv.launcher.data.WeatherRepository
 import com.auratv.launcher.media.NowPlayingBridge
@@ -23,19 +25,29 @@ import com.auratv.launcher.model.BuiltInCategories
 import com.auratv.launcher.model.CardSize
 import com.auratv.launcher.model.CardStyle
 import com.auratv.launcher.model.CustomCategory
+import com.auratv.launcher.model.DayPeriod
 import com.auratv.launcher.model.DeviceVitals
 import com.auratv.launcher.model.GeocodingCity
 import com.auratv.launcher.model.LabelDisplayMode
 import com.auratv.launcher.model.LauncherConfig
 import com.auratv.launcher.model.LayoutMode
+import com.auratv.launcher.model.LocalWallpaperItem
 import com.auratv.launcher.model.NowPlayingState
+import com.auratv.launcher.model.RemoteShortcutButton
+import com.auratv.launcher.model.RemoteShortcutTokens
+import com.auratv.launcher.model.SleepTimerAction
+import com.auratv.launcher.model.SleepTimerState
+import com.auratv.launcher.model.TimeOfDayThemeResolver
 import com.auratv.launcher.model.TvInputItem
+import com.auratv.launcher.model.WallpaperThemes
 import com.auratv.launcher.model.WatchNextFeed
 import com.auratv.launcher.model.WatchNextItem
 import com.auratv.launcher.model.WeatherSnapshot
 import com.auratv.launcher.safety.CrashRecoveryStore
 import com.auratv.launcher.safety.NetworkStatus
 import com.auratv.launcher.safety.SafeIntents
+import com.auratv.launcher.safety.SleepPowerResult
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 enum class ActiveOverlay {
     NONE,
@@ -61,6 +74,12 @@ data class ReorderState(
 data class LauncherUiState(
     val isLoading: Boolean = true,
     val config: LauncherConfig = LauncherConfig(),
+    val activeThemeId: String = WallpaperThemes.MIDNIGHT_AURORA.id,
+    val activeDayPeriod: DayPeriod = DayPeriod.DAY,
+    val localWallpapers: List<LocalWallpaperItem> = emptyList(),
+    val activeWallpaperPath: String = "",
+    val wallpapersFolderHint: String = "",
+    val backupFilePath: String = "",
     val allApps: List<AppItem> = emptyList(),
     val visibleApps: List<AppItem> = emptyList(),
     val rows: List<AppRowModel> = emptyList(),
@@ -68,8 +87,10 @@ data class LauncherUiState(
     val nowPlaying: NowPlayingState? = null,
     val isAudioActive: Boolean = false,
     val deviceVitals: DeviceVitals = DeviceVitals(),
+    val sleepTimer: SleepTimerState = SleepTimerState(),
     val focusedApp: AppItem? = null,
     val focusedRowId: String? = null,
+    val returnHomeFocusToken: Int = 0,
     val actionDialogApp: AppItem? = null,
     val actionDialogRowId: String? = null,
     val appearanceDialogApp: AppItem? = null,
@@ -101,10 +122,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _allApps = MutableStateFlow<List<AppItem>>(emptyList())
     private val _isLoading = MutableStateFlow(true)
     private val _focusedTarget = MutableStateFlow<FocusedTarget?>(null)
+    private val _returnHomeFocusToken = MutableStateFlow(0)
     private val _actionDialog = MutableStateFlow<Pair<AppItem, String?>?>(null)
     private val _appearanceDialogApp = MutableStateFlow<AppItem?>(null)
     private val _reorderState = MutableStateFlow<ReorderState?>(null)
     private val _activeOverlay = MutableStateFlow(ActiveOverlay.NONE)
+    private var previousOverlay: ActiveOverlay = ActiveOverlay.NONE
     private val _weather = MutableStateFlow<WeatherSnapshot?>(null)
     private val _citySearchResults = MutableStateFlow<List<GeocodingCity>>(emptyList())
     private val _isSearchingCities = MutableStateFlow(false)
@@ -115,6 +138,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _networkStatus = MutableStateFlow(SafeIntents.getNetworkStatus(appContext))
     private val _systemFlags = MutableStateFlow(readSystemFlags())
     private val _toastMessage = MutableStateFlow<String?>(null)
+    private val _currentHour = MutableStateFlow(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+    private val _localWallpapers = MutableStateFlow<List<LocalWallpaperItem>>(emptyList())
+    private val _wallpaperRotationIndex = MutableStateFlow(0)
+    private val _sleepTimer = MutableStateFlow(SleepTimerState())
+
+    private var foregroundPollingJob: Job? = null
+    private var wallpaperRotationJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var isForegroundActive = false
+
+    private val wallpapersFolderHint: String = WallpaperStorageHelper.wallpapersHintPath(appContext)
+    private val backupFilePath: String = BackupStorageHelper.backupDisplayPath(appContext)
 
     private val packageReceiver = PackageChangeReceiver {
         refreshApps()
@@ -135,8 +170,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             configFlow,
             _allApps,
             _focusedTarget,
-        ) { loading, config, apps, focusedTarget ->
-            BaseSlice(loading, config, apps, focusedTarget?.app, focusedTarget?.rowId)
+            _returnHomeFocusToken,
+        ) { loading, config, apps, focusedTarget, returnToken ->
+            BaseSlice(loading, config, apps, focusedTarget?.app, focusedTarget?.rowId, returnToken)
         },
         combine(
             _actionDialog,
@@ -165,16 +201,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         ) { vitals, audioActive, net, flags, toast ->
             SystemSlice(vitals, audioActive, net, flags, toast)
         },
-    ) { base, overlay, media, sys ->
+        combine(
+            _currentHour,
+            _localWallpapers,
+            _wallpaperRotationIndex,
+            _sleepTimer,
+        ) { hour, wallpapers, rotIdx, timer ->
+            AmbientSlice(hour, wallpapers, rotIdx, timer)
+        },
+    ) { base, overlay, media, sys, ambient ->
         val visible = LauncherRowsBuilder.visibleApps(base.apps, base.config, appContext.packageName)
         val rows = LauncherRowsBuilder.buildRows(base.apps, base.config, appContext.packageName)
         val currentFocused = base.focused?.takeIf { f -> visible.any { it.packageName == f.packageName } }
             ?: rows.firstOrNull()?.apps?.firstOrNull()
             ?: visible.firstOrNull()
 
+        val activePeriod = TimeOfDayThemeResolver.periodForHour(ambient.hour)
+        val resolvedThemeId = TimeOfDayThemeResolver.resolveThemeId(base.config, ambient.hour)
+        val resolvedWallpaper = when {
+            base.config.rotateLocalWallpapers && ambient.wallpapers.isNotEmpty() -> {
+                ambient.wallpapers[ambient.rotationIndex % ambient.wallpapers.size].path
+            }
+            else -> base.config.customWallpaperUrl
+        }
+
         LauncherUiState(
             isLoading = base.loading,
             config = base.config,
+            activeThemeId = resolvedThemeId,
+            activeDayPeriod = activePeriod,
+            localWallpapers = ambient.wallpapers,
+            activeWallpaperPath = resolvedWallpaper,
+            wallpapersFolderHint = wallpapersFolderHint,
+            backupFilePath = backupFilePath,
             allApps = base.apps,
             visibleApps = visible,
             rows = rows,
@@ -182,8 +241,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             nowPlaying = media.nowPlaying,
             isAudioActive = sys.audioActive,
             deviceVitals = sys.vitals,
+            sleepTimer = ambient.sleepTimer,
             focusedApp = currentFocused,
             focusedRowId = base.rowId ?: rows.firstOrNull()?.id,
+            returnHomeFocusToken = base.returnHomeFocusToken,
             actionDialogApp = overlay.dialog?.first,
             actionDialogRowId = overlay.dialog?.second,
             appearanceDialogApp = overlay.appearance,
@@ -204,7 +265,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = LauncherUiState(),
+        initialValue = LauncherUiState(
+            wallpapersFolderHint = wallpapersFolderHint,
+            backupFilePath = backupFilePath,
+        ),
     )
 
     init {
@@ -212,9 +276,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         refreshApps()
         refreshTvInputs()
         refreshVitals()
+        refreshLocalWallpapers()
         observeWeatherConfig()
-        startStatusPolling()
         scheduleHealthyMarker()
+    }
+
+    /**
+     * Gate background polling & wallpaper rotation strictly to foreground visibility
+     * to minimize idle CPU/RAM while streaming in Netflix, YouTube, etc.
+     * Note: Sleep Timer intentionally continues running across apps so it can power off / sleep the TV on time.
+     */
+    fun setForegroundActive(active: Boolean) {
+        if (isForegroundActive == active) return
+        isForegroundActive = active
+        if (active) {
+            _currentHour.value = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            refreshSystemStatus(includeHeavyQueries = false)
+            if (_allApps.value.isEmpty()) {
+                refreshApps()
+            }
+            startForegroundPolling()
+            startWallpaperRotationLoop()
+        } else {
+            foregroundPollingJob?.cancel()
+            foregroundPollingJob = null
+            wallpaperRotationJob?.cancel()
+            wallpaperRotationJob = null
+        }
     }
 
     fun getArtwork(packageName: String): AppArtwork? = appRepository.getArtwork(packageName)
@@ -225,6 +313,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _allApps.value = loaded
             _isLoading.value = false
             refreshWatchNext(loaded)
+        }
+    }
+
+    fun refreshLocalWallpapers() {
+        viewModelScope.launch {
+            val scanned = WallpaperStorageHelper.scanLocalWallpapers(appContext)
+            _localWallpapers.value = scanned
         }
     }
 
@@ -243,13 +338,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun refreshSystemStatus() {
+    fun refreshSystemStatus(includeHeavyQueries: Boolean = true) {
+        _currentHour.value = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         _networkStatus.value = SafeIntents.getNetworkStatus(appContext)
         _systemFlags.value = readSystemFlags()
         NowPlayingBridge.refreshFromContext(appContext)
-        refreshTvInputs()
-        refreshVitals()
-        refreshWatchNext()
+        _isAudioActive.value = deviceStatsRepository.isAudioActive()
+        if (includeHeavyQueries) {
+            refreshTvInputs()
+            refreshVitals()
+            refreshWatchNext()
+        }
     }
 
     fun refreshTvInputs() {
@@ -346,6 +445,217 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         showToast(if (muted) "TV Audio Muted" else "Volume: $pct%")
     }
 
+    // Sleep Timer
+    fun setSleepTimerAction(action: SleepTimerAction) {
+        updateConfig { it.copy(sleepTimerAction = action) }
+        val active = _sleepTimer.value
+        if (active.isActive) {
+            _sleepTimer.value = active.copy(action = action)
+        }
+        showToast("Sleep timer action: ${action.displayName}")
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        if (minutes <= 0) {
+            cancelSleepTimer()
+            return
+        }
+        startSleepTimerSeconds(minutes * 60, minutes)
+        val actionLabel = configFlow.value.sleepTimerAction.displayName
+        showToast("Sleep timer set: ${minutes}m → $actionLabel")
+    }
+
+    fun extendSleepTimer(addMinutes: Int) {
+        val current = _sleepTimer.value
+        if (!current.isActive || current.remainingSeconds <= 0) {
+            startSleepTimer(addMinutes)
+            return
+        }
+        val nextSec = (current.remainingSeconds + addMinutes * 60).coerceAtMost(240 * 60)
+        val nextMins = (nextSec + 59) / 60
+        startSleepTimerSeconds(nextSec, nextMins)
+        showToast("Sleep timer extended to ${nextMins}m")
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (_sleepTimer.value.isActive) {
+            _sleepTimer.value = SleepTimerState(action = configFlow.value.sleepTimerAction)
+            showToast("Sleep timer cancelled")
+        }
+    }
+
+    private fun startSleepTimerSeconds(totalSeconds: Int, totalMinutes: Int) {
+        sleepTimerJob?.cancel()
+        val action = configFlow.value.sleepTimerAction
+        _sleepTimer.value = SleepTimerState(
+            isActive = true,
+            remainingSeconds = totalSeconds,
+            totalMinutes = totalMinutes,
+            action = action,
+        )
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSeconds
+            while (remaining > 0) {
+                val stepSeconds = if (remaining <= 65) 1 else minOf(15, remaining - 60)
+                delay(stepSeconds * 1_000L)
+                remaining = (remaining - stepSeconds).coerceAtLeast(0)
+                val latestAction = configFlow.value.sleepTimerAction
+                if (remaining == 60) {
+                    showToast("Sleep timer: 1 min left (${latestAction.displayName})")
+                }
+                _sleepTimer.value = SleepTimerState(
+                    isActive = remaining > 0,
+                    remainingSeconds = remaining,
+                    totalMinutes = totalMinutes,
+                    action = latestAction,
+                )
+            }
+            executeSleepTimerAction()
+        }
+    }
+
+    private fun executeSleepTimerAction() {
+        sleepTimerJob = null
+        val action = configFlow.value.sleepTimerAction
+        _sleepTimer.value = SleepTimerState(action = action)
+
+        // Safely pause media without risking unpausing already-paused playback
+        val pausedViaSession = NowPlayingBridge.pauseIfPlaying()
+        if (!pausedViaSession && deviceStatsRepository.isAudioActive()) {
+            deviceStatsRepository.dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        }
+
+        when (action) {
+            SleepTimerAction.AMBIENT_MODE -> {
+                val res = SafeIntents.startAmbientScreensaver(appContext)
+                if (res.isFailure) {
+                    showToast("Sleep timer: could not launch Ambient Mode")
+                }
+            }
+            SleepTimerAction.POWER_OFF -> {
+                when (SafeIntents.powerOffOrSleepTv(appContext)) {
+                    SleepPowerResult.POWERED_OFF_VIA_ACCESSIBILITY -> Unit
+                    SleepPowerResult.FALLBACK_AMBIENT_MODE -> {
+                        showToast("Entered Ambient Mode — enable Accessibility Handler in Safety for full Power Off")
+                    }
+                    SleepPowerResult.FAILED -> {
+                        showToast("Enable Accessibility Handler in Safety for Power Off")
+                    }
+                }
+            }
+        }
+    }
+
+    // Custom Remote Shortcuts
+    fun setRemoteShortcut(buttonId: String, actionToken: String) {
+        updateConfig { current ->
+            val updated = current.remoteShortcuts.toMutableMap()
+            if (actionToken == RemoteShortcutTokens.NONE) {
+                updated[buttonId] = RemoteShortcutTokens.NONE
+            } else {
+                updated[buttonId] = actionToken
+            }
+            current.copy(remoteShortcuts = updated)
+        }
+    }
+
+    fun resetRemoteShortcuts() {
+        updateConfig { it.copy(remoteShortcuts = RemoteShortcutTokens.defaultBindings) }
+        showToast("Remote shortcuts reset to defaults")
+    }
+
+    fun handleRemoteShortcutKey(keyCode: Int): Boolean {
+        val button = RemoteShortcutButton.fromKeyCode(keyCode) ?: return false
+        val state = uiState.value
+
+        // Never hijack Menu when inside an overlay or app dialog
+        if (button == RemoteShortcutButton.MENU &&
+            (state.activeOverlay != ActiveOverlay.NONE || state.actionDialogApp != null || state.appearanceDialogApp != null)
+        ) {
+            return false
+        }
+
+        // Ignore Channel/Color shortcuts when typing inside Search or App Appearance editor
+        if (state.activeOverlay == ActiveOverlay.SEARCH || state.appearanceDialogApp != null) {
+            return false
+        }
+
+        val token = state.config.remoteShortcuts[button.id] ?: return false
+        if (token == RemoteShortcutTokens.NONE || token.isBlank()) return false
+
+        RemoteShortcutTokens.extractAppPackage(token)?.let { pkg ->
+            val app = state.allApps.firstOrNull { it.packageName == pkg }
+            if (app != null) {
+                setOverlay(ActiveOverlay.NONE)
+                launchApp(app)
+            } else {
+                val res = SafeIntents.launchPackage(appContext, pkg)
+                if (res.isFailure) showToast("Shortcut app not found")
+            }
+            return true
+        }
+
+        return when (token) {
+            RemoteShortcutTokens.APP_OPTIONS -> {
+                val target = state.focusedApp
+                if (target != null && state.activeOverlay == ActiveOverlay.NONE) {
+                    openAppActions(target, state.focusedRowId)
+                } else {
+                    setOverlay(ActiveOverlay.CUSTOMIZE)
+                }
+                true
+            }
+            RemoteShortcutTokens.QUICK_CONTROLS -> {
+                setOverlay(
+                    if (state.activeOverlay == ActiveOverlay.QUICK_CONTROLS) ActiveOverlay.NONE
+                    else ActiveOverlay.QUICK_CONTROLS
+                )
+                true
+            }
+            RemoteShortcutTokens.CUSTOMIZE -> {
+                setOverlay(
+                    if (state.activeOverlay == ActiveOverlay.CUSTOMIZE) ActiveOverlay.NONE
+                    else ActiveOverlay.CUSTOMIZE
+                )
+                true
+            }
+            RemoteShortcutTokens.SEARCH -> {
+                setOverlay(ActiveOverlay.SEARCH)
+                true
+            }
+            RemoteShortcutTokens.ALL_APPS -> {
+                setOverlay(ActiveOverlay.ALL_APPS)
+                true
+            }
+            RemoteShortcutTokens.INPUTS -> {
+                setOverlay(ActiveOverlay.INPUTS)
+                true
+            }
+            RemoteShortcutTokens.AMBIENT_MODE -> {
+                setOverlay(ActiveOverlay.NONE)
+                startAmbientScreensaver()
+                true
+            }
+            RemoteShortcutTokens.SLEEP_TIMER_30M -> {
+                extendSleepTimer(30)
+                true
+            }
+            RemoteShortcutTokens.TOGGLE_OLED_CALM -> {
+                val next = !state.config.oledCalmMode
+                setOledCalmMode(next)
+                showToast(if (next) "OLED Calm Mode: ON" else "OLED Calm Mode: OFF")
+                true
+            }
+            RemoteShortcutTokens.SYSTEM_SETTINGS -> {
+                openSystemSettings()
+                true
+            }
+            else -> false
+        }
+    }
+
     fun startAmbientScreensaver() {
         val res = SafeIntents.startAmbientScreensaver(appContext)
         if (res.isFailure) showToast(res.exceptionOrNull()?.message ?: "Unable to start Ambient Mode")
@@ -410,20 +720,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setOverlay(overlay: ActiveOverlay) {
+    fun setOverlay(overlay: ActiveOverlay, rememberParent: Boolean = false) {
+        previousOverlay = if (rememberParent && overlay != ActiveOverlay.NONE && _activeOverlay.value != overlay) {
+            _activeOverlay.value
+        } else {
+            ActiveOverlay.NONE
+        }
         _reorderState.value = null
         _actionDialog.value = null
         _appearanceDialogApp.value = null
         _activeOverlay.value = overlay
         when (overlay) {
             ActiveOverlay.INPUTS -> refreshTvInputs()
-            ActiveOverlay.CUSTOMIZE -> refreshSystemStatus()
+            ActiveOverlay.CUSTOMIZE -> {
+                refreshSystemStatus(includeHeavyQueries = true)
+                refreshLocalWallpapers()
+            }
             ActiveOverlay.QUICK_CONTROLS -> {
-                refreshSystemStatus()
-                refreshVitals()
+                refreshSystemStatus(includeHeavyQueries = true)
             }
             else -> Unit
         }
+    }
+
+    fun closeCurrentOverlay() {
+        val backTarget = previousOverlay
+        previousOverlay = ActiveOverlay.NONE
+        _reorderState.value = null
+        _actionDialog.value = null
+        _appearanceDialogApp.value = null
+        _activeOverlay.value = backTarget
     }
 
     fun openAppActions(app: AppItem, rowId: String?) {
@@ -565,8 +891,64 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setLayoutMode(mode: LayoutMode) = updateConfig { it.copy(layoutMode = mode) }
-    fun setTheme(themeId: String) = updateConfig { it.copy(themeId = themeId, customWallpaperUrl = "") }
-    fun setCustomWallpaperUrl(url: String) = updateConfig { it.copy(customWallpaperUrl = url.trim()) }
+
+    fun setAutoThemeByTimeOfDay(enabled: Boolean) {
+        _currentHour.value = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        updateConfig { it.copy(autoThemeByTimeOfDay = enabled) }
+        showToast(if (enabled) "Auto Time-of-Day themes enabled" else "Manual theme mode enabled")
+    }
+
+    fun setDayPeriodTheme(period: DayPeriod, themeId: String) {
+        updateConfig { current ->
+            when (period) {
+                DayPeriod.DAY -> current.copy(dayThemeId = themeId, autoThemeByTimeOfDay = true)
+                DayPeriod.EVENING -> current.copy(eveningThemeId = themeId, autoThemeByTimeOfDay = true)
+                DayPeriod.NIGHT -> current.copy(nightThemeId = themeId, autoThemeByTimeOfDay = true)
+            }
+        }
+    }
+
+    fun setTheme(themeId: String) {
+        val wasAuto = configFlow.value.autoThemeByTimeOfDay
+        updateConfig {
+            it.copy(
+                themeId = themeId,
+                autoThemeByTimeOfDay = false,
+                customWallpaperUrl = "",
+                rotateLocalWallpapers = false,
+            )
+        }
+        if (wasAuto) {
+            showToast("Manual theme selected (Auto Time-of-Day paused)")
+        }
+    }
+
+    fun setCustomWallpaperUrl(url: String) {
+        updateConfig {
+            it.copy(
+                customWallpaperUrl = url.trim(),
+                rotateLocalWallpapers = false,
+            )
+        }
+    }
+
+    fun setRotateLocalWallpapers(enabled: Boolean) {
+        updateConfig {
+            it.copy(
+                rotateLocalWallpapers = enabled,
+                customWallpaperUrl = if (enabled) "" else it.customWallpaperUrl,
+            )
+        }
+        if (enabled) {
+            showToast("Local wallpaper slideshow enabled")
+        }
+    }
+
+    fun clearCustomWallpaper() {
+        updateConfig { it.copy(customWallpaperUrl = "", rotateLocalWallpapers = false) }
+        showToast("Restored ambient gradient theme")
+    }
+
     fun adjustDimAlpha(delta: Float) = updateConfig { it.copy(wallpaperDimAlpha = (it.wallpaperDimAlpha + delta).coerceIn(0.05f, 0.85f)) }
     fun setAdaptiveFocusGlow(enabled: Boolean) = updateConfig { it.copy(adaptiveFocusGlow = enabled) }
     fun setCardStyle(style: CardStyle) = updateConfig { it.copy(cardStyle = style) }
@@ -577,7 +959,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setShowDate(enabled: Boolean) = updateConfig { it.copy(showDate = enabled) }
     fun setShowWeather(enabled: Boolean) = updateConfig { it.copy(showWeather = enabled) }
     fun setWeatherUseFahrenheit(enabled: Boolean) = updateConfig { it.copy(weatherUseFahrenheit = enabled) }
-    fun setGreetingText(text: String) = updateConfig { it.copy(greetingText = text) }
+    fun setGreetingText(text: String) = updateConfig { it.copy(greetingText = text.trim().ifBlank { "Aura TV" }) }
     fun setShowSideloadedApps(enabled: Boolean) = updateConfig { it.copy(showSideloadedApps = enabled) }
     fun setShowHeroSpotlight(enabled: Boolean) = updateConfig { it.copy(showHeroSpotlight = enabled) }
     fun setShowRecentRow(enabled: Boolean) = updateConfig { it.copy(showRecentRow = enabled) }
@@ -603,15 +985,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun clearWeatherCity() {
         _weather.value = null
+        _citySearchResults.value = emptyList()
         updateConfig { it.copy(weatherCity = "", weatherLatitude = null, weatherLongitude = null) }
     }
 
     fun searchCities(query: String) {
+        val clean = query.trim()
+        if (clean.length < 2) {
+            _citySearchResults.value = emptyList()
+            return
+        }
         viewModelScope.launch {
             _isSearchingCities.value = true
-            _citySearchResults.value = weatherRepository.searchCities(query)
+            _citySearchResults.value = weatherRepository.searchCities(clean)
             _isSearchingCities.value = false
         }
+    }
+
+    fun clearCitySearchResults() {
+        _citySearchResults.value = emptyList()
     }
 
     fun toggleCategoryHidden(categoryId: String) {
@@ -672,12 +1064,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val res = runCatching {
                 val jsonText = LauncherConfigCodec.encode(uiState.value.config)
-                val outFile = java.io.File(appContext.filesDir, "aura_tv_backup.json")
-                outFile.writeText(jsonText)
-                outFile.absolutePath
+                BackupStorageHelper.writeBackup(appContext, jsonText)
             }
             if (res.isSuccess) {
-                showToast("Backup saved cleanly to app storage")
+                val file = res.getOrNull()
+                showToast("Backup saved: ${file?.parentFile?.name}/${file?.name}")
             } else {
                 showToast("Backup failed: ${res.exceptionOrNull()?.message}")
             }
@@ -686,12 +1077,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun restoreBackupFromAppFiles() {
         viewModelScope.launch {
-            val file = java.io.File(appContext.filesDir, "aura_tv_backup.json")
-            if (!file.exists()) {
+            val raw = BackupStorageHelper.readBackupOrNull(appContext)
+            if (raw == null) {
                 showToast("No saved backup found yet")
                 return@launch
             }
-            val parsed = runCatching { file.readText() }.getOrNull()?.let { LauncherConfigCodec.decodeOrNull(it) }
+            val parsed = LauncherConfigCodec.decodeOrNull(raw)
             if (parsed != null) {
                 configRepository.replace(parsed)
                 showToast("Backup restored")
@@ -705,14 +1096,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             configRepository.resetToDefaults()
             CrashRecoveryStore.markHealthySession(appContext)
-            refreshSystemStatus()
+            refreshSystemStatus(includeHeavyQueries = true)
             showToast("Launcher preferences reset to safe defaults")
         }
     }
 
     fun dismissSafeRecoveryBanner() {
         CrashRecoveryStore.markHealthySession(appContext)
-        refreshSystemStatus()
+        refreshSystemStatus(includeHeavyQueries = false)
     }
 
     fun handleBackPress(): Boolean {
@@ -729,8 +1120,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             return true
         }
         if (_activeOverlay.value != ActiveOverlay.NONE) {
-            _activeOverlay.value = ActiveOverlay.NONE
+            closeCurrentOverlay()
             return true
+        }
+
+        // Back-to-top on Home screen: cleanly jump focus & scroll back to first tile of top row
+        val state = uiState.value
+        val firstRow = state.rows.firstOrNull()
+        val firstApp = firstRow?.apps?.firstOrNull() ?: state.visibleApps.firstOrNull()
+        if (firstApp != null) {
+            val alreadyAtTop = state.focusedApp?.packageName == firstApp.packageName &&
+                (firstRow == null || state.focusedRowId == firstRow.id)
+            if (!alreadyAtTop) {
+                _focusedTarget.value = FocusedTarget(app = firstApp, rowId = firstRow?.id)
+                _returnHomeFocusToken.value += 1
+            }
         }
         return true
     }
@@ -782,10 +1186,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun startStatusPolling() {
-        viewModelScope.launch {
+    private fun startForegroundPolling() {
+        foregroundPollingJob?.cancel()
+        foregroundPollingJob = viewModelScope.launch {
             while (true) {
-                delay(20_000L)
+                delay(30_000L)
+                _currentHour.value = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
                 _networkStatus.value = SafeIntents.getNetworkStatus(appContext)
                 _isAudioActive.value = deviceStatsRepository.isAudioActive()
                 NowPlayingBridge.refreshFromContext(appContext)
@@ -797,6 +1203,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     weatherRepository.fetchWeather(cfg.weatherCity, lat, lon)?.let {
                         _weather.value = it
                     }
+                }
+            }
+        }
+    }
+
+    private fun startWallpaperRotationLoop() {
+        wallpaperRotationJob?.cancel()
+        wallpaperRotationJob = viewModelScope.launch {
+            while (true) {
+                delay(5 * 60_000L)
+                if (configFlow.value.rotateLocalWallpapers && _localWallpapers.value.size > 1) {
+                    _wallpaperRotationIndex.value += 1
                 }
             }
         }
@@ -826,6 +1244,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         super.onCleared()
+        foregroundPollingJob?.cancel()
+        wallpaperRotationJob?.cancel()
+        sleepTimerJob?.cancel()
         if (receiverRegistered) {
             runCatching { appContext.unregisterReceiver(packageReceiver) }
             receiverRegistered = false
@@ -850,6 +1271,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val apps: List<AppItem>,
         val focused: AppItem?,
         val rowId: String?,
+        val returnHomeFocusToken: Int,
     )
 
     private data class OverlaySlice(
@@ -874,5 +1296,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val net: NetworkStatus,
         val flags: SystemFlags,
         val toast: String?,
+    )
+
+    private data class AmbientSlice(
+        val hour: Int,
+        val wallpapers: List<LocalWallpaperItem>,
+        val rotationIndex: Int,
+        val sleepTimer: SleepTimerState,
     )
 }
