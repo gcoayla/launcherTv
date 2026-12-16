@@ -1,8 +1,12 @@
 package com.auratv.launcher.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
@@ -23,7 +28,11 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -72,6 +81,10 @@ fun TopStatusBar(
     sleepTimer: SleepTimerState,
     networkStatus: NetworkStatus,
     accentColor: Color,
+    onOpenNowPlayingApp: () -> Unit,
+    onMediaPrevious: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaNext: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenAllApps: () -> Unit,
     onOpenQuickControls: () -> Unit,
@@ -97,77 +110,90 @@ fun TopStatusBar(
         SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(nowMs))
     }
 
+    val showMediaBar = config.showNowPlayingPill && (nowPlaying != null || isAudioActive)
+
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Left: Clean Aura emblem + title + quiet inline status dot & weather
+        // 1. Left: Clean Aura emblem + room title + quiet connectivity dot & weather
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AuraBrandBadge(accentColor = accentColor)
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = config.greetingText.ifBlank { stringResource(R.string.app_name) },
-                    color = AuraColors.TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.2).sp,
-                )
+            Text(
+                text = config.greetingText.ifBlank { stringResource(R.string.app_name) },
+                color = AuraColors.TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 155.dp),
+            )
 
-                // Whisper-quiet connectivity dot
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(if (networkStatus.isConnected) AuraColors.Success else AuraColors.Warning),
-                )
+            // Whisper-quiet connectivity dot
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(if (networkStatus.isConnected) AuraColors.Success else AuraColors.Warning),
+            )
 
-                // Optional inline weather (frameless text with WMO + Day/Night icon)
-                if (config.showWeather && weather != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = weatherIconFor(weather.visual),
-                            contentDescription = weather.conditionLabel,
-                            tint = accentColor.copy(alpha = 0.92f),
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "${weather.formattedTemperature(config.weatherUseFahrenheit)} · ${weather.cityName}",
-                            color = AuraColors.TextSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
+            // Optional inline weather (frameless text with WMO + Day/Night icon)
+            if (config.showWeather && weather != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = weatherIconFor(weather.visual),
+                        contentDescription = weather.conditionLabel,
+                        tint = accentColor.copy(alpha = 0.92f),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = "${weather.formattedTemperature(config.weatherUseFahrenheit)} · ${weather.cityName}",
+                        color = AuraColors.TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 135.dp),
+                    )
                 }
             }
         }
 
-        // Right: Optional Sleep Timer + Now Playing + Minimal 3-icon toolbar + Clock
+        // 2. Center: Dedicated inline Now Playing mini-bar (Open App + Prev / Play-Pause / Next)
+        AnimatedVisibility(
+            visible = showMediaBar,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            NowPlayingHeaderBar(
+                nowPlaying = nowPlaying,
+                isAudioActive = isAudioActive,
+                accentColor = accentColor,
+                onOpenApp = onOpenNowPlayingApp,
+                onPrevious = onMediaPrevious,
+                onPlayPause = onMediaPlayPause,
+                onNext = onMediaNext,
+            )
+        }
+
+        // 3. Right: Optional Sleep Timer + Minimal 3-icon toolbar + Clock
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (sleepTimer.isActive) {
                 SleepTimerTopPill(
                     sleepTimer = sleepTimer,
-                    accentColor = accentColor,
-                    onClick = onOpenQuickControls,
-                )
-            }
-
-            if (config.showNowPlayingPill && (nowPlaying != null || isAudioActive)) {
-                NowPlayingTopPill(
-                    nowPlaying = nowPlaying,
                     accentColor = accentColor,
                     onClick = onOpenQuickControls,
                 )
@@ -189,7 +215,7 @@ fun TopStatusBar(
                 onClick = onOpenQuickControls,
             )
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
@@ -223,6 +249,166 @@ private fun weatherIconFor(visual: WeatherVisual): ImageVector = when (visual) {
     WeatherVisual.STORM -> Icons.Rounded.Thunderstorm
 }
 
+/**
+ * Dedicated inline header media bar:
+ * - Track/Art button -> opens the playing app directly (e.g. Spotify / YouTube Music)
+ * - Previous / Play-Pause / Next buttons -> instant 1-click playback control without opening any settings drawer
+ */
+@Composable
+private fun NowPlayingHeaderBar(
+    nowPlaying: NowPlayingState?,
+    isAudioActive: Boolean,
+    accentColor: Color,
+    onOpenApp: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val fallbackTitle = stringResource(R.string.now_playing_fallback)
+    val isPlaying = nowPlaying?.isPlaying ?: isAudioActive
+    val hasOpenableApp = !nowPlaying?.packageName.isNullOrBlank()
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xB80B1222))
+            .border(1.dp, AuraColors.GlassBorderStrong, RoundedCornerShape(999.dp))
+            .padding(start = 6.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        // Track & Artwork pill -> launches the playing app directly
+        TvActionSurface(
+            onClick = onOpenApp,
+            shape = RoundedCornerShape(999.dp),
+            focusedScale = 1.04f,
+            containerColor = Color.Transparent,
+            focusedContainerColor = Color.White,
+            borderColor = Color.Transparent,
+            focusedBorderColor = Color.White,
+            borderWidth = 0.dp,
+            modifier = Modifier.widthIn(min = 84.dp, max = 148.dp),
+        ) { focused ->
+            Row(
+                modifier = Modifier.padding(start = 2.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                if (nowPlaying?.artwork != null) {
+                    Image(
+                        bitmap = nowPlaying.artwork,
+                        contentDescription = nowPlaying.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(if (focused) Color(0xFF060A14) else accentColor.copy(alpha = 0.25f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = if (focused) Color.White else accentColor,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = nowPlaying?.title ?: fallbackTitle,
+                        color = if (focused) Color(0xFF060A14) else AuraColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val subtitle = nowPlaying?.artist?.takeIf { it.isNotBlank() }
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            color = if (focused) Color(0xFF334155) else AuraColors.TextMuted,
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (focused && hasOpenableApp) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = stringResource(R.string.media_open_app),
+                        tint = Color(0xFF060A14),
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+        }
+
+        // Subtle divider
+        Box(
+            modifier = Modifier
+                .size(width = 1.dp, height = 18.dp)
+                .background(Color.White.copy(alpha = 0.14f)),
+        )
+
+        // Instant Playback Controls: Previous, Play/Pause, Next
+        HeaderMediaButton(
+            icon = Icons.Rounded.SkipPrevious,
+            contentDescription = stringResource(R.string.media_previous),
+            onClick = onPrevious,
+        )
+        HeaderMediaButton(
+            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = stringResource(R.string.media_play_pause),
+            accentTint = accentColor,
+            onClick = onPlayPause,
+        )
+        HeaderMediaButton(
+            icon = Icons.Rounded.SkipNext,
+            contentDescription = stringResource(R.string.media_next),
+            onClick = onNext,
+        )
+    }
+}
+
+@Composable
+private fun HeaderMediaButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    accentTint: Color? = null,
+) {
+    TvActionSurface(
+        onClick = onClick,
+        shape = CircleShape,
+        focusedScale = 1.10f,
+        containerColor = accentTint?.copy(alpha = 0.24f) ?: Color.White.copy(alpha = 0.08f),
+        focusedContainerColor = Color.White,
+        borderColor = accentTint?.copy(alpha = 0.55f) ?: Color.Transparent,
+        focusedBorderColor = Color.White,
+        borderWidth = if (accentTint != null) 1.dp else 0.dp,
+        focusedBorderWidth = 2.dp,
+        modifier = Modifier.size(28.dp),
+    ) { focused ->
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = when {
+                focused -> Color(0xFF060A14)
+                accentTint != null -> Color.White
+                else -> AuraColors.TextPrimary
+            },
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
 @Composable
 private fun SleepTimerTopPill(
     sleepTimer: SleepTimerState,
@@ -241,20 +427,20 @@ private fun SleepTimerTopPill(
         borderWidth = 1.dp,
     ) { focused ->
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.Bedtime,
                 contentDescription = stringResource(R.string.sleep_pill_prefix),
                 tint = if (focused) Color(0xFF060A14) else badgeColor,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(13.dp),
             )
             Text(
                 text = sleepTimer.formattedCompact(),
                 color = if (focused) Color(0xFF060A14) else Color.White,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -277,74 +463,14 @@ private fun MinimalHeaderIcon(
         focusedBorderColor = Color.White,
         borderWidth = 0.dp,
         focusedBorderWidth = 2.dp,
-        modifier = Modifier.size(36.dp),
+        modifier = Modifier.size(34.dp),
     ) { isFocused ->
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (isFocused) Color(0xFF070B14) else AuraColors.TextSecondary,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(17.dp),
         )
-    }
-}
-
-@Composable
-private fun NowPlayingTopPill(
-    nowPlaying: NowPlayingState?,
-    accentColor: Color,
-    onClick: () -> Unit,
-) {
-    val fallbackTitle = stringResource(R.string.now_playing_fallback)
-    TvActionSurface(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        focusedScale = 1.06f,
-        containerColor = Color.White.copy(alpha = 0.08f),
-        focusedContainerColor = Color.White,
-        borderColor = Color.Transparent,
-        focusedBorderColor = Color.White,
-        borderWidth = 0.dp,
-        modifier = Modifier.widthIn(max = 200.dp),
-    ) { focused ->
-        Row(
-            modifier = Modifier.padding(start = 5.dp, end = 11.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            if (nowPlaying?.artwork != null) {
-                Image(
-                    bitmap = nowPlaying.artwork,
-                    contentDescription = nowPlaying.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(if (focused) Color(0xFF060A14) else accentColor.copy(alpha = 0.25f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = if (focused) Color.White else accentColor,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-            Text(
-                text = nowPlaying?.title ?: fallbackTitle,
-                color = if (focused) Color(0xFF060A14) else AuraColors.TextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 

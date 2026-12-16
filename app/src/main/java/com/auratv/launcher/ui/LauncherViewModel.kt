@@ -394,32 +394,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // Living Room Media & Quick Controls
     fun mediaPlayPause() {
+        if (!NowPlayingBridge.hasActiveController()) {
+            NowPlayingBridge.refreshFromContext(appContext)
+        }
         if (!NowPlayingBridge.playPause()) {
             deviceStatsRepository.dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         }
         viewModelScope.launch {
-            delay(250L)
+            delay(200L)
+            NowPlayingBridge.refreshFromContext(appContext)
+            _isAudioActive.value = deviceStatsRepository.isAudioActive()
+            delay(500L)
             NowPlayingBridge.refreshFromContext(appContext)
             _isAudioActive.value = deviceStatsRepository.isAudioActive()
         }
     }
 
     fun mediaNext() {
+        if (!NowPlayingBridge.hasActiveController()) {
+            NowPlayingBridge.refreshFromContext(appContext)
+        }
         if (!NowPlayingBridge.skipNext()) {
             deviceStatsRepository.dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
         }
         viewModelScope.launch {
-            delay(300L)
+            delay(250L)
+            NowPlayingBridge.refreshFromContext(appContext)
+            delay(650L)
             NowPlayingBridge.refreshFromContext(appContext)
         }
     }
 
     fun mediaPrevious() {
+        if (!NowPlayingBridge.hasActiveController()) {
+            NowPlayingBridge.refreshFromContext(appContext)
+        }
         if (!NowPlayingBridge.skipPrevious()) {
             deviceStatsRepository.dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
         }
         viewModelScope.launch {
-            delay(300L)
+            delay(250L)
+            NowPlayingBridge.refreshFromContext(appContext)
+            delay(650L)
             NowPlayingBridge.refreshFromContext(appContext)
         }
     }
@@ -427,7 +443,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openNowPlayingApp() {
         val pkg = uiState.value.nowPlaying?.packageName.orEmpty()
         if (pkg.isBlank()) {
-            showToast("No active media app reported")
+            if (uiState.value.isAudioActive) {
+                mediaPlayPause()
+            } else {
+                showToast("No active media app reported")
+            }
             return
         }
         val res = SafeIntents.launchPackage(appContext, pkg)

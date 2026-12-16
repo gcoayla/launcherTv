@@ -19,6 +19,10 @@
     <string name="header_controls_desc">Controls, Customize &amp; Settings</string>
     <string name="now_playing_fallback">Now Playing</string>
     <string name="sleep_pill_prefix">Sleep</string>
+    <string name="media_previous">Previous track</string>
+    <string name="media_play_pause">Play or pause</string>
+    <string name="media_next">Next track</string>
+    <string name="media_open_app">Open playing app</string>
 
     <!-- Quick Controls -->
     <string name="quick_controls_title">Living Room Controls</string>

@@ -75,11 +75,14 @@ object NowPlayingBridge {
         )
     }
 
+    fun hasActiveController(): Boolean = activeController != null
+
     fun playPause(): Boolean {
         val ctrl = activeController ?: return false
         return runCatching {
             val controls = ctrl.transportControls
-            if (ctrl.playbackState?.state == PlaybackState.STATE_PLAYING) {
+            val st = ctrl.playbackState?.state
+            if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) {
                 controls.pause()
             } else {
                 controls.play()

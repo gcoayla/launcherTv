@@ -46,7 +46,7 @@ A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with
     - `/sdcard/Android/data/com.auratv.launcher/files/banners/<package>.png`
     - `/sdcard/Android/data/com.auratv.launcher/files/icons/<package>.png`
 - **Minimal Cinema Header & Worldwide Weather:**
-  - Quiet 3-icon header with live **Open-Meteo weather** (no API key, worldwide D-pad city search + day/night/rain/storm/snow/fog icons), live **Now Playing** album art pill, active **Sleep Timer** badge, and minute-aligned clock.
+  - Quiet 3-zone header with live **Open-Meteo weather** (no API key, worldwide D-pad city search + day/night/rain/storm/snow/fog icons), a centered **Now Playing media bar** (album art + track/artist opens the playing app directly, plus inline **Previous / Play-Pause / Next** D-pad controls without opening any drawer), active **Sleep Timer** badge, and minute-aligned clock.
   - Built-in D-pad keyboards for **Custom Header Title**, **Custom Shelf Names**, and **Weather City Search**.
 - **Performance & Bilingual Support:**
   - Foreground-gated background polling (zero idle polling while streaming), minute-aligned clock tickers, event-driven app refresh via `PackageChangeReceiver`, and automatic **English & Spanish (`es`)** localization.

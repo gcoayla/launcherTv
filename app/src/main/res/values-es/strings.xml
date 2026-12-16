@@ -19,6 +19,10 @@
     <string name="header_controls_desc">Controles, Personalizar y Ajustes</string>
     <string name="now_playing_fallback">Reproduciendo</string>
     <string name="sleep_pill_prefix">Apagado</string>
+    <string name="media_previous">Canción anterior</string>
+    <string name="media_play_pause">Reproducir o pausar</string>
+    <string name="media_next">Siguiente canción</string>
+    <string name="media_open_app">Abrir app de música</string>
 
     <!-- Quick Controls -->
     <string name="quick_controls_title">Controles de Sala</string>
