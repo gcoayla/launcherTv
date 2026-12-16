@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Aura TV</string>
+    <string name="accessibility_service_label">Aura TV Home Button Handler</string>
+    <string name="accessibility_service_description">Optional non-destructive helper: redirects the TV Home button to Aura TV without disabling your built-in TV launcher. Turn this off anytime to instantly return to your stock launcher.</string>
+    <string name="now_playing_service_label">Aura TV Now Playing Media Bar</string>
+</resources>

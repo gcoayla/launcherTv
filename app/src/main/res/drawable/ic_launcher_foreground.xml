@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Glowing Aura Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,26 A28,28 0 1,1 53.99,26 Z"
+        android:strokeWidth="5.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="82"
+                android:endY="82"
+                android:startX="26"
+                android:startY="26"
+                android:type="linear">
+                <item android:color="#FF38BDF8" android:offset="0.0" />
+                <item android:color="#FF818CF8" android:offset="0.5" />
+                <item android:color="#FFF472B6" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Inner Play / Prism Triangle -->
+    <path android:pathData="M48,43 L67,54 L48,65 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="67"
+                android:endY="65"
+                android:startX="48"
+                android:startY="43"
+                android:type="linear">
+                <item android:color="#FFF8FAFC" android:offset="0.0" />
+                <item android:color="#FFBAE6FD" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

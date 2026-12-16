@@ -1,0 +1,20 @@
+# Gradle & Kotlin build caches
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Local environment & signing secrets
+local.properties
+keystore/
+keystore.properties
+*.jks
+*.keystore
+
+# IDE & temporary preview captures
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+preview_screenshots/
+preview_screenshots_v2/

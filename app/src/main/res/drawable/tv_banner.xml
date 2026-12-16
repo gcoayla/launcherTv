@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Deep Ambient Background -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="320"
+                android:endY="180"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FF070B14" android:offset="0.0" />
+                <item android:color="#FF111C38" android:offset="0.5" />
+                <item android:color="#FF1E163D" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Subtle Ambient Glow Arc -->
+    <path
+        android:fillAlpha="0.22"
+        android:pathData="M210,180 A140,140 0 0,1 320,50 L320,180 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="320"
+                android:endY="180"
+                android:startX="210"
+                android:startY="50"
+                android:type="linear">
+                <item android:color="#FF38BDF8" android:offset="0.0" />
+                <item android:color="#FFC084FC" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Aura Ring Emblem -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M110,56 A34,34 0 1,1 109.99,56 Z"
+        android:strokeWidth="6.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="144"
+                android:endY="124"
+                android:startX="76"
+                android:startY="56"
+                android:type="linear">
+                <item android:color="#FF38BDF8" android:offset="0.0" />
+                <item android:color="#FF818CF8" android:offset="0.5" />
+                <item android:color="#FFF472B6" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FFF8FAFC"
+        android:pathData="M103,77 L125,90 L103,103 Z" />
+    <!-- Minimalist Geometric Wordmark Bars ("AURA") -->
+    <path
+        android:fillColor="#FFF8FAFC"
+        android:pathData="M168,108 L178,74 L184,74 L194,108 L188.5,108 L186,99 L176,99 L173.5,108 Z M177.5,94 L184.5,94 L181,81 Z" />
+    <path
+        android:fillColor="#FFF8FAFC"
+        android:pathData="M200,74 L205.5,74 L205.5,96 C205.5,101 208.5,103.5 213,103.5 C217.5,103.5 220.5,101 220.5,96 L220.5,74 L226,74 L226,96.5 C226,104.5 220.8,108.8 213,108.8 C205.2,108.8 200,104.5 200,96.5 Z" />
+    <path
+        android:fillColor="#FFF8FAFC"
+        android:pathData="M235,74 L249,74 C255.8,74 260,77.8 260,84 C260,88.8 257.2,92 252.6,93.2 L261,108 L254.8,108 L247,94 L240.5,94 L240.5,108 L235,108 Z M240.5,79 L240.5,89 L248.5,89 C252.4,89 254.5,87.1 254.5,84 C254.5,80.9 252.4,79 248.5,79 Z" />
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M266,108 L276,74 L282,74 L292,108 L286.5,108 L284,99 L274,99 L271.5,108 Z M275.5,94 L282.5,94 L279,81 Z" />
+</vector>

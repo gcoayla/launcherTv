@@ -1,0 +1,705 @@
+package com.auratv.launcher.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.auratv.launcher.data.LauncherRowsBuilder
+import com.auratv.launcher.model.AppRowModel
+import com.auratv.launcher.model.LayoutMode
+import com.auratv.launcher.model.WallpaperThemes
+import com.auratv.launcher.ui.ActiveOverlay
+import com.auratv.launcher.ui.LauncherUiState
+import com.auratv.launcher.ui.LauncherViewModel
+import com.auratv.launcher.ui.components.AllAppsOverlay
+import com.auratv.launcher.ui.components.AmbientBackdrop
+import com.auratv.launcher.ui.components.AppActionDialog
+import com.auratv.launcher.ui.components.AppAppearanceDialog
+import com.auratv.launcher.ui.components.AppCard
+import com.auratv.launcher.ui.components.HeroSpotlight
+import com.auratv.launcher.ui.components.InputsOverlay
+import com.auratv.launcher.ui.components.LocalTvFocusSoundEnabled
+import com.auratv.launcher.ui.components.LocalTvInteractionEnabled
+import com.auratv.launcher.ui.components.QuickControlsPanel
+import com.auratv.launcher.ui.components.SafeRecoveryBanner
+import com.auratv.launcher.ui.components.SearchOverlay
+import com.auratv.launcher.ui.components.TopStatusBar
+import com.auratv.launcher.ui.components.TvPillButton
+import com.auratv.launcher.ui.components.WatchNextRow
+import com.auratv.launcher.ui.settings.CustomizeDrawer
+import com.auratv.launcher.ui.theme.AuraColors
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun LauncherHomeScreen(
+    state: LauncherUiState,
+    viewModel: LauncherViewModel,
+) {
+    val activeTheme = remember(state.config.themeId) { WallpaperThemes.byId(state.config.themeId) }
+    val accentColor = Color(activeTheme.accentArgb)
+    val firstContentFocus = remember { FocusRequester() }
+    val hasAnyModal = state.activeOverlay != ActiveOverlay.NONE ||
+        state.actionDialogApp != null ||
+        state.appearanceDialogApp != null
+    val focusedAccent = state.focusedApp?.let { state.config.effectiveAccentArgb(it) }
+
+    var focusRestoreToken by remember { mutableIntStateOf(0) }
+    var didInitialFocus by remember { mutableStateOf(false) }
+    var prevHasModal by remember { mutableStateOf(false) }
+    var prevLayoutMode by remember { mutableStateOf(state.config.layoutMode) }
+
+    // Trigger programmatic focus ONLY on initial load, modal dismiss, or layout mode switch.
+    LaunchedEffect(state.isLoading, state.rows.isNotEmpty(), hasAnyModal, state.config.layoutMode) {
+        val modalJustClosed = prevHasModal && !hasAnyModal
+        val layoutChanged = prevLayoutMode != state.config.layoutMode
+        prevHasModal = hasAnyModal
+        prevLayoutMode = state.config.layoutMode
+
+        if (!state.isLoading && !hasAnyModal && state.reorderState == null) {
+            if ((!didInitialFocus && state.visibleApps.isNotEmpty()) || modalJustClosed || layoutChanged) {
+                didInitialFocus = true
+                delay(40L)
+                focusRestoreToken += 1
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalTvFocusSoundEnabled provides state.config.focusSoundEffects) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // 1. Dynamic Ambient Backdrop
+            AmbientBackdrop(
+                theme = activeTheme,
+                customWallpaperUrl = if (state.safeRecoveryMode) "" else state.config.customWallpaperUrl,
+                dimAlpha = state.config.wallpaperDimAlpha,
+                adaptiveFocusGlow = !state.safeRecoveryMode && state.config.adaptiveFocusGlow,
+                focusedAccentArgb = focusedAccent,
+                oledCalmMode = state.config.oledCalmMode,
+            )
+
+            // 2. Main Living-Room Canvas (focus disabled while any modal/drawer is open so D-pad never leaks behind modals)
+            CompositionLocalProvider(LocalTvInteractionEnabled provides !hasAnyModal) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 44.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TopStatusBar(
+                        config = state.config,
+                        weather = state.weather,
+                        nowPlaying = state.nowPlaying,
+                        isAudioActive = state.isAudioActive,
+                        networkStatus = state.networkStatus,
+                        accentColor = accentColor,
+                        onOpenSearch = { viewModel.setOverlay(ActiveOverlay.SEARCH) },
+                        onOpenAllApps = { viewModel.setOverlay(ActiveOverlay.ALL_APPS) },
+                        onOpenQuickControls = { viewModel.setOverlay(ActiveOverlay.QUICK_CONTROLS) },
+                    )
+
+                    if (state.safeRecoveryMode) {
+                        SafeRecoveryBanner(
+                            lastError = state.safeRecoveryError,
+                            onOpenSystemSettings = { viewModel.openSystemSettings() },
+                            onResetPreferences = { viewModel.resetPreferencesToSafeDefaults() },
+                            onDismiss = { viewModel.dismissSafeRecoveryBanner() },
+                        )
+                    }
+
+                    if (state.isLoading) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CircularProgressIndicator(color = accentColor)
+                                Text("Loading your TV apps...", color = AuraColors.TextSecondary, fontSize = 14.sp)
+                            }
+                        }
+                    } else {
+                        when (state.config.layoutMode) {
+                            LayoutMode.CINEMATIC -> CinematicHomeContent(
+                                state = state,
+                                viewModel = viewModel,
+                                accentColor = accentColor,
+                                firstFocusRequester = firstContentFocus,
+                                focusRestoreToken = focusRestoreToken,
+                            )
+                            LayoutMode.MINIMAL_DOCK -> MinimalDockHomeContent(
+                                state = state,
+                                viewModel = viewModel,
+                                accentColor = accentColor,
+                                firstFocusRequester = firstContentFocus,
+                                focusRestoreToken = focusRestoreToken,
+                            )
+                            LayoutMode.COMPACT_GRID -> CompactGridHomeContent(
+                                state = state,
+                                viewModel = viewModel,
+                                accentColor = accentColor,
+                                firstFocusRequester = firstContentFocus,
+                                focusRestoreToken = focusRestoreToken,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Modals & Studio Drawers
+            val overlayInteractive = state.actionDialogApp == null && state.appearanceDialogApp == null
+            CompositionLocalProvider(LocalTvInteractionEnabled provides overlayInteractive) {
+                when (state.activeOverlay) {
+                    ActiveOverlay.CUSTOMIZE -> CustomizeDrawer(
+                        state = state,
+                        viewModel = viewModel,
+                        accentColor = accentColor,
+                        onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
+                    )
+                    ActiveOverlay.QUICK_CONTROLS -> QuickControlsPanel(
+                        state = state,
+                        viewModel = viewModel,
+                        accentColor = accentColor,
+                        onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
+                    )
+                    ActiveOverlay.SEARCH -> SearchOverlay(
+                        allApps = state.visibleApps,
+                        config = state.config,
+                        accentColor = accentColor,
+                        getArtwork = { viewModel.getArtwork(it) },
+                        onLaunchApp = { viewModel.launchApp(it) },
+                        onOpenActions = { viewModel.openAppActions(it, null) },
+                        onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
+                    )
+                    ActiveOverlay.ALL_APPS -> AllAppsOverlay(
+                        allApps = state.allApps,
+                        config = state.config,
+                        accentColor = accentColor,
+                        getArtwork = { viewModel.getArtwork(it) },
+                        onLaunchApp = { viewModel.launchApp(it) },
+                        onOpenActions = { viewModel.openAppActions(it, null) },
+                        onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
+                    )
+                    ActiveOverlay.INPUTS -> InputsOverlay(
+                        inputs = state.tvInputs,
+                        accentColor = accentColor,
+                        onSelectInput = { viewModel.openTvInput(it) },
+                        onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
+                    )
+                    ActiveOverlay.NONE -> Unit
+                }
+            }
+
+            val dialogApp = state.actionDialogApp
+            if (dialogApp != null && state.appearanceDialogApp == null) {
+                CompositionLocalProvider(LocalTvInteractionEnabled provides true) {
+                    val rowId = state.actionDialogRowId
+                    AppActionDialog(
+                        app = dialogApp,
+                        displayLabel = state.config.effectiveLabel(dialogApp),
+                        artwork = viewModel.getArtwork(dialogApp.packageName),
+                        rowId = rowId,
+                        isPinned = dialogApp.packageName in state.config.pinnedPackages,
+                        isHidden = dialogApp.packageName in state.config.hiddenPackages,
+                        currentCategoryId = LauncherRowsBuilder.effectiveCategoryId(dialogApp, state.config),
+                        categories = state.config.allCategories(),
+                        accentColor = accentColor,
+                        onLaunch = { viewModel.launchApp(dialogApp) },
+                        onTogglePin = { viewModel.togglePin(dialogApp.packageName) },
+                        onCustomizeAppearance = { viewModel.openAppAppearanceEditor(dialogApp) },
+                        onStartReorder = rowId?.let { id ->
+                            { viewModel.startReorderMode(id, dialogApp.packageName) }
+                        },
+                        onAssignCategory = { catId -> viewModel.assignAppCategory(dialogApp.packageName, catId) },
+                        onToggleHidden = {
+                            val hidden = dialogApp.packageName in state.config.hiddenPackages
+                            viewModel.setAppHidden(dialogApp.packageName, !hidden)
+                        },
+                        onOpenAppInfo = { viewModel.openAppInfo(dialogApp.packageName) },
+                        onUninstall = { viewModel.requestUninstall(dialogApp.packageName) },
+                        onDismiss = { viewModel.dismissAppActions() },
+                    )
+                }
+            }
+
+            val appearanceApp = state.appearanceDialogApp
+            if (appearanceApp != null) {
+                CompositionLocalProvider(LocalTvInteractionEnabled provides true) {
+                    AppAppearanceDialog(
+                        app = appearanceApp,
+                        artwork = viewModel.getArtwork(appearanceApp.packageName),
+                        config = state.config,
+                        accentColor = accentColor,
+                        onSetName = { viewModel.setCustomAppName(appearanceApp.packageName, it) },
+                        onSetBanner = { viewModel.setCustomAppBanner(appearanceApp.packageName, it) },
+                        onSetIcon = { viewModel.setCustomAppIcon(appearanceApp.packageName, it) },
+                        onSetAccent = { viewModel.setCustomAppAccent(appearanceApp.packageName, it) },
+                        onReset = { viewModel.resetCustomAppAppearance(appearanceApp.packageName) },
+                        onDismiss = { viewModel.dismissAppAppearanceEditor() },
+                    )
+                }
+            }
+
+            // 4. Floating Feedback Toast
+            AnimatedVisibility(
+                visible = state.toastMessage != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 28.dp),
+            ) {
+                state.toastMessage?.let { msg ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xEE11192C))
+                            .border(1.dp, accentColor.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = msg,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CinematicHomeContent(
+    state: LauncherUiState,
+    viewModel: LauncherViewModel,
+    accentColor: Color,
+    firstFocusRequester: FocusRequester,
+    focusRestoreToken: Int,
+) {
+    val focusedCategoryTitle = remember(state.focusedApp, state.focusedRowId, state.rows, state.config) {
+        state.rows.firstOrNull { it.id == state.focusedRowId }?.title
+            ?: state.focusedApp?.let { app ->
+                val catId = LauncherRowsBuilder.effectiveCategoryId(app, state.config)
+                state.config.allCategories().firstOrNull { it.id == catId }?.title
+            }
+            ?: "Apps"
+    }
+
+    if (state.config.showHeroSpotlight) {
+        HeroSpotlight(
+            focusedApp = state.focusedApp,
+            focusedAppLabel = state.focusedApp?.let { state.config.effectiveLabel(it) },
+            categoryTitle = focusedCategoryTitle,
+            isPinned = state.focusedApp?.packageName in state.config.pinnedPackages,
+            accentColor = accentColor,
+        )
+    }
+
+    val showWatchNext = state.config.showWatchNextRow && state.watchNextFeed.items.isNotEmpty()
+
+    if (state.rows.isEmpty() && !showWatchNext) {
+        EmptyStateCard(
+            accentColor = accentColor,
+            onOpenCustomize = { viewModel.setOverlay(ActiveOverlay.CUSTOMIZE) },
+            onOpenAllApps = { viewModel.setOverlay(ActiveOverlay.ALL_APPS) },
+        )
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 2.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (showWatchNext) {
+                item(key = "watch_next_shelf") {
+                    WatchNextRow(
+                        items = state.watchNextFeed.items,
+                        cornerRadiusDp = state.config.cardCornerRadiusDp,
+                        accentColor = accentColor,
+                        onLaunchItem = { viewModel.launchWatchNext(it) },
+                    )
+                }
+            }
+
+            itemsIndexed(state.rows, key = { _, row -> row.id }) { rowIndex, row ->
+                AppShelfRow(
+                    row = row,
+                    rowIndex = rowIndex,
+                    state = state,
+                    viewModel = viewModel,
+                    accentColor = accentColor,
+                    firstFocusRequester = if (rowIndex == 0) firstFocusRequester else null,
+                    focusRestoreToken = focusRestoreToken,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppShelfRow(
+    row: AppRowModel,
+    rowIndex: Int,
+    state: LauncherUiState,
+    viewModel: LauncherViewModel,
+    accentColor: Color,
+    firstFocusRequester: FocusRequester?,
+    focusRestoreToken: Int,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(start = 6.dp),
+        ) {
+            Text(
+                text = row.title,
+                color = AuraColors.TextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp,
+            )
+            Text(
+                text = "${row.apps.size}",
+                color = accentColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(accentColor.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        ) {
+            itemsIndexed(row.apps, key = { _, app -> "${row.id}_${app.packageName}" }) { idx, app ->
+                val isReordering = state.reorderState?.rowId == row.id && state.reorderState.packageName == app.packageName
+                val isRestoreTarget = state.reorderState == null &&
+                    (
+                        (state.focusedApp?.packageName == app.packageName && state.focusedRowId == row.id) ||
+                            (state.focusedApp == null && rowIndex == 0 && idx == 0)
+                        )
+                AppCard(
+                    app = app,
+                    artwork = viewModel.getArtwork(app.packageName),
+                    cardStyle = state.config.cardStyle,
+                    cardSize = state.config.cardSize,
+                    cornerRadiusDp = state.config.cardCornerRadiusDp,
+                    labelDisplayMode = state.config.labelDisplayMode,
+                    isPinned = app.packageName in state.config.pinnedPackages,
+                    isReordering = isReordering,
+                    customLabel = state.config.effectiveLabel(app),
+                    customBannerOverride = state.config.customAppBanners[app.packageName],
+                    customIconOverride = state.config.customAppIcons[app.packageName],
+                    accentColorOverrideArgb = state.config.customAppAccentColors[app.packageName],
+                    onFocused = { viewModel.onAppFocused(app, row.id) },
+                    onClick = { viewModel.launchApp(app) },
+                    onLongClick = { viewModel.openAppActions(app, row.id) },
+                    onReorderMove = { delta -> viewModel.moveReorderingApp(delta) },
+                    onReorderDone = { viewModel.finishReorderMode() },
+                    focusRequester = if (rowIndex == 0 && idx == 0) firstFocusRequester else null,
+                    focusRestoreToken = focusRestoreToken,
+                    isRestoreTarget = isRestoreTarget,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalDockHomeContent(
+    state: LauncherUiState,
+    viewModel: LauncherViewModel,
+    accentColor: Color,
+    firstFocusRequester: FocusRequester,
+    focusRestoreToken: Int,
+) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+
+    val clockPattern = if (state.config.use24HourClock) "HH:mm" else "h:mm"
+    val amPmPattern = "a"
+    val timeText = remember(nowMs / 1000L, clockPattern) {
+        SimpleDateFormat(clockPattern, Locale.getDefault()).format(Date(nowMs))
+    }
+    val amPmText = remember(nowMs / 60_000L) {
+        SimpleDateFormat(amPmPattern, Locale.getDefault()).format(Date(nowMs))
+    }
+    val fullDate = remember(nowMs / 60_000L) {
+        SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date(nowMs))
+    }
+
+    val dockApps = remember(state.visibleApps, state.config.pinnedPackages) {
+        val byPkg = state.visibleApps.associateBy { it.packageName }
+        val pinned = state.config.pinnedPackages.mapNotNull { byPkg[it] }
+        if (pinned.isNotEmpty()) pinned else state.visibleApps.take(8)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = timeText,
+                    color = Color.White,
+                    fontSize = 86.sp,
+                    fontWeight = FontWeight.ExtraLight,
+                    letterSpacing = (-3).sp,
+                )
+                if (!state.config.use24HourClock) {
+                    Text(
+                        text = amPmText,
+                        color = accentColor,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(start = 8.dp, bottom = 16.dp),
+                    )
+                }
+            }
+            if (state.config.showDate) {
+                Text(
+                    text = fullDate,
+                    color = AuraColors.TextSecondary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Normal,
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            state.focusedApp?.let { app ->
+                Text(
+                    text = state.config.effectiveLabel(app),
+                    color = accentColor,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xA60B1120))
+                .border(1.dp, AuraColors.GlassBorderStrong, RoundedCornerShape(28.dp))
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                modifier = Modifier.weight(1f, fill = false),
+            ) {
+                itemsIndexed(dockApps, key = { _, app -> "dock_${app.packageName}" }) { idx, app ->
+                    AppCard(
+                        app = app,
+                        artwork = viewModel.getArtwork(app.packageName),
+                        cardStyle = state.config.cardStyle,
+                        cardSize = com.auratv.launcher.model.CardSize.COMPACT,
+                        cornerRadiusDp = state.config.cardCornerRadiusDp,
+                        labelDisplayMode = state.config.labelDisplayMode,
+                        isPinned = app.packageName in state.config.pinnedPackages,
+                        isReordering = false,
+                        customLabel = state.config.effectiveLabel(app),
+                        customBannerOverride = state.config.customAppBanners[app.packageName],
+                        customIconOverride = state.config.customAppIcons[app.packageName],
+                        accentColorOverrideArgb = state.config.customAppAccentColors[app.packageName],
+                        onFocused = { viewModel.onAppFocused(app, null) },
+                        onClick = { viewModel.launchApp(app) },
+                        onLongClick = { viewModel.openAppActions(app, null) },
+                        onReorderMove = {},
+                        onReorderDone = {},
+                        focusRequester = if (idx == 0) firstFocusRequester else null,
+                        focusRestoreToken = focusRestoreToken,
+                        isRestoreTarget = (state.focusedApp?.packageName == app.packageName) ||
+                            (state.focusedApp == null && idx == 0),
+                    )
+                }
+            }
+
+            TvPillButton(
+                label = "All Apps",
+                icon = Icons.Rounded.Apps,
+                onClick = { viewModel.setOverlay(ActiveOverlay.ALL_APPS) },
+                accentColor = accentColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactGridHomeContent(
+    state: LauncherUiState,
+    viewModel: LauncherViewModel,
+    accentColor: Color,
+    firstFocusRequester: FocusRequester,
+    focusRestoreToken: Int,
+) {
+    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+
+    val categories = remember(state.config) {
+        state.config.allCategories().filter { it.id !in state.config.hiddenCategories }
+    }
+
+    val gridApps = remember(state.visibleApps, selectedCategoryId, state.config) {
+        if (selectedCategoryId == null) {
+            state.visibleApps
+        } else {
+            state.visibleApps.filter {
+                LauncherRowsBuilder.effectiveCategoryId(it, state.config) == selectedCategoryId
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                TvPillButton(
+                    label = "All (${state.visibleApps.size})",
+                    isActive = selectedCategoryId == null,
+                    accentColor = accentColor,
+                    compact = true,
+                    onClick = { selectedCategoryId = null },
+                )
+            }
+            itemsIndexed(categories, key = { _, c -> c.id }) { _, cat ->
+                TvPillButton(
+                    label = cat.title,
+                    isActive = selectedCategoryId == cat.id,
+                    accentColor = accentColor,
+                    compact = true,
+                    onClick = { selectedCategoryId = cat.id },
+                )
+            }
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 185.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(6.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(gridApps, key = { _, app -> "grid_${app.packageName}" }) { idx, app ->
+                AppCard(
+                    app = app,
+                    artwork = viewModel.getArtwork(app.packageName),
+                    cardStyle = state.config.cardStyle,
+                    cardSize = state.config.cardSize,
+                    cornerRadiusDp = state.config.cardCornerRadiusDp,
+                    labelDisplayMode = state.config.labelDisplayMode,
+                    isPinned = app.packageName in state.config.pinnedPackages,
+                    isReordering = false,
+                    customLabel = state.config.effectiveLabel(app),
+                    customBannerOverride = state.config.customAppBanners[app.packageName],
+                    customIconOverride = state.config.customAppIcons[app.packageName],
+                    accentColorOverrideArgb = state.config.customAppAccentColors[app.packageName],
+                    onFocused = { viewModel.onAppFocused(app, selectedCategoryId) },
+                    onClick = { viewModel.launchApp(app) },
+                    onLongClick = { viewModel.openAppActions(app, selectedCategoryId) },
+                    onReorderMove = {},
+                    onReorderDone = {},
+                    focusRequester = if (idx == 0) firstFocusRequester else null,
+                    focusRestoreToken = focusRestoreToken,
+                    isRestoreTarget = (state.focusedApp?.packageName == app.packageName) ||
+                        (state.focusedApp == null && idx == 0),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyStateCard(
+    accentColor: Color,
+    onOpenCustomize: () -> Unit,
+    onOpenAllApps: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(24.dp))
+                .background(AuraColors.GlassSurface)
+                .border(1.dp, AuraColors.GlassBorderStrong, RoundedCornerShape(24.dp))
+                .padding(32.dp),
+        ) {
+            Text(
+                text = "No visible apps on home shelves",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "All categories or apps may be hidden. Open All Apps or Customize to restore them.",
+                color = AuraColors.TextMuted,
+                fontSize = 13.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvPillButton(label = "All Apps", icon = Icons.Rounded.Apps, onClick = onOpenAllApps, accentColor = accentColor)
+                TvPillButton(label = "Customize", icon = Icons.Rounded.Tune, onClick = onOpenCustomize, accentColor = accentColor)
+            }
+        }
+    }
+}
