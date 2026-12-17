@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -259,6 +260,9 @@ fun AppCard(
                         }
                     }
                     false
+                }
+                .focusProperties {
+                    if (!interactionEnabled) canFocus = false
                 }
                 .clickable(
                     enabled = interactionEnabled,

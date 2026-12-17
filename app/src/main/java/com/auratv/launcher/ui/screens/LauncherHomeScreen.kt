@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,10 +42,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +84,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun LauncherHomeScreen(
     state: LauncherUiState,
@@ -97,6 +102,7 @@ fun LauncherHomeScreen(
     var didInitialFocus by remember { mutableStateOf(false) }
     var prevHasModal by remember { mutableStateOf(false) }
     var prevLayoutMode by remember { mutableStateOf(state.config.layoutMode) }
+    var hasAnyHomeFocus by remember { mutableStateOf(false) }
 
     // Trigger programmatic focus ONLY on initial load, modal dismiss, or layout mode switch.
     LaunchedEffect(state.isLoading, state.rows.isNotEmpty(), hasAnyModal, state.config.layoutMode) {
@@ -122,6 +128,18 @@ fun LauncherHomeScreen(
         }
     }
 
+    // Self-healing focus watchdog: if Home is active (no modal/overlay) and nothing inside Home
+    // holds focus (e.g. after returning from an external app like Spotify or when the Now Playing
+    // bar hides while focused), recover focus cleanly onto the active app tile.
+    LaunchedEffect(hasAnyHomeFocus, hasAnyModal, state.isLoading, state.visibleApps.isNotEmpty(), state.reorderState) {
+        if (!hasAnyHomeFocus && !hasAnyModal && !state.isLoading && state.visibleApps.isNotEmpty() && state.reorderState == null) {
+            delay(180L)
+            if (!hasAnyHomeFocus && !hasAnyModal) {
+                focusRestoreToken += 1
+            }
+        }
+    }
+
     CompositionLocalProvider(LocalTvFocusSoundEnabled provides state.config.focusSoundEffects) {
         Box(modifier = Modifier.fillMaxSize()) {
             // 1. Dynamic Ambient Backdrop (Time-of-Day + local wallpaper slideshow)
@@ -134,12 +152,18 @@ fun LauncherHomeScreen(
                 oledCalmMode = state.config.oledCalmMode,
             )
 
-            // 2. Main Living-Room Canvas (atomically disable focus while any modal/drawer is open so D-pad never leaks or shifts behind modals)
+            // 2. Main Living-Room Canvas: isolate focus cleanly during modals via focusGroup() + enter = Cancel
+            // (Never set canFocus = true on an ancestor without a focusGroup boundary, or LazyColumn's own
+            // internal ScrollableNode inherits canFocus = true and traps DPAD_DOWN from the header.)
             CompositionLocalProvider(LocalTvInteractionEnabled provides !hasAnyModal) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .focusProperties { canFocus = !hasAnyModal }
+                        .onFocusChanged { hasAnyHomeFocus = it.hasFocus }
+                        .focusProperties {
+                            enter = { if (hasAnyModal) FocusRequester.Cancel else FocusRequester.Default }
+                        }
+                        .focusGroup()
                         .padding(horizontal = 44.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -158,6 +182,11 @@ fun LauncherHomeScreen(
                         onOpenSearch = { viewModel.setOverlay(ActiveOverlay.SEARCH) },
                         onOpenAllApps = { viewModel.setOverlay(ActiveOverlay.ALL_APPS) },
                         onOpenQuickControls = { viewModel.setOverlay(ActiveOverlay.QUICK_CONTROLS) },
+                        onMoveDownToContent = {
+                            if (!hasAnyModal && state.reorderState == null) {
+                                focusRestoreToken += 1
+                            }
+                        },
                     )
 
                     if (state.safeRecoveryMode) {
@@ -394,10 +423,24 @@ private fun CinematicHomeContent(
     focusRestoreToken: Int,
 ) {
     val shelfListState = rememberLazyListState()
+    val showWatchNext = state.config.showWatchNextRow && state.watchNextFeed.items.isNotEmpty()
 
     LaunchedEffect(state.returnHomeFocusToken) {
         if (state.returnHomeFocusToken > 0) {
             runCatching { shelfListState.animateScrollToItem(0) }
+        }
+    }
+
+    // Ensure the target shelf row is composed in LazyColumn before AppCard attempts focus restore.
+    LaunchedEffect(focusRestoreToken) {
+        if (focusRestoreToken > 0 && state.reorderState == null && state.rows.isNotEmpty()) {
+            val targetRowIdx = state.rows.indexOfFirst { it.id == state.focusedRowId }
+                .takeIf { it >= 0 } ?: 0
+            val listIndex = if (showWatchNext) targetRowIdx + 1 else targetRowIdx
+            val rowVisible = shelfListState.layoutInfo.visibleItemsInfo.any { it.index == listIndex }
+            if (!rowVisible) {
+                runCatching { shelfListState.scrollToItem(listIndex) }
+            }
         }
     }
 
@@ -419,8 +462,6 @@ private fun CinematicHomeContent(
             accentColor = accentColor,
         )
     }
-
-    val showWatchNext = state.config.showWatchNextRow && state.watchNextFeed.items.isNotEmpty()
 
     if (state.rows.isEmpty() && !showWatchNext) {
         EmptyStateCard(
@@ -461,6 +502,7 @@ private fun CinematicHomeContent(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun AppShelfRow(
     row: AppRowModel,
@@ -496,7 +538,29 @@ private fun AppShelfRow(
             )
         }
 
+        val rowListState = rememberLazyListState()
+        LaunchedEffect(focusRestoreToken) {
+            if (focusRestoreToken > 0 && state.reorderState == null && state.focusedRowId == row.id) {
+                val targetIdx = row.apps.indexOfFirst { it.packageName == state.focusedApp?.packageName }
+                if (targetIdx >= 0 && rowListState.layoutInfo.visibleItemsInfo.none { it.index == targetIdx }) {
+                    runCatching { rowListState.scrollToItem(targetIdx) }
+                }
+            }
+        }
+
         LazyRow(
+            state = rowListState,
+            modifier = Modifier
+                .focusProperties {
+                    exit = { direction ->
+                        if (direction == FocusDirection.Left || direction == FocusDirection.Right) {
+                            FocusRequester.Cancel
+                        } else {
+                            FocusRequester.Default
+                        }
+                    }
+                }
+                .focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         ) {
@@ -629,6 +693,9 @@ private fun MinimalDockHomeContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            val dockRestorePkg = dockApps.firstOrNull { it.packageName == state.focusedApp?.packageName }?.packageName
+                ?: dockApps.firstOrNull()?.packageName
+
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
@@ -655,8 +722,7 @@ private fun MinimalDockHomeContent(
                         onReorderDone = {},
                         focusRequester = if (idx == 0) firstFocusRequester else null,
                         focusRestoreToken = focusRestoreToken,
-                        isRestoreTarget = (state.focusedApp?.packageName == app.packageName) ||
-                            (state.focusedApp == null && idx == 0),
+                        isRestoreTarget = app.packageName == dockRestorePkg,
                     )
                 }
             }
@@ -720,6 +786,9 @@ private fun CompactGridHomeContent(
             }
         }
 
+        val gridRestorePkg = gridApps.firstOrNull { it.packageName == state.focusedApp?.packageName }?.packageName
+            ?: gridApps.firstOrNull()?.packageName
+
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 185.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -748,8 +817,7 @@ private fun CompactGridHomeContent(
                     onReorderDone = {},
                     focusRequester = if (idx == 0) firstFocusRequester else null,
                     focusRestoreToken = focusRestoreToken,
-                    isRestoreTarget = (state.focusedApp?.packageName == app.packageName) ||
-                        (state.focusedApp == null && idx == 0),
+                    isRestoreTarget = app.packageName == gridRestorePkg,
                 )
             }
         }

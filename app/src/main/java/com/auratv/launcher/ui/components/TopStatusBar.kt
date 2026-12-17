@@ -1,5 +1,6 @@
 package com.auratv.launcher.ui.components
 
+import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,16 +45,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,8 +96,12 @@ fun TopStatusBar(
     onOpenSearch: () -> Unit,
     onOpenAllApps: () -> Unit,
     onOpenQuickControls: () -> Unit,
+    onMoveDownToContent: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val focusManager = LocalFocusManager.current
+    var isHeaderFocused by remember { mutableStateOf(false) }
+
     // Minute-aligned clock tick: wakes up once per minute instead of 60x/min
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -113,7 +125,22 @@ fun TopStatusBar(
     val showMediaBar = config.showNowPlayingPill && (nowPlaying != null || isAudioActive)
 
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { isHeaderFocused = it.hasFocus }
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                ) {
+                    val moved = focusManager.moveFocus(FocusDirection.Down)
+                    if (!moved || isHeaderFocused) {
+                        onMoveDownToContent()
+                    }
+                    true
+                } else {
+                    false
+                }
+            },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -370,9 +397,10 @@ private fun NowPlayingHeaderBar(
             }
         }
 
-        // Whisper-soft glass hairline divider
+        // Whisper-soft glass hairline divider with breathing room for track pill focus scale
         Box(
             modifier = Modifier
+                .padding(horizontal = 3.dp)
                 .size(width = 0.75.dp, height = 16.dp)
                 .background(Color.White.copy(alpha = 0.11f)),
         )

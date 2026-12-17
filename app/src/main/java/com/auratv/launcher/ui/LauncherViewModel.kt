@@ -212,9 +212,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     ) { base, overlay, media, sys, ambient ->
         val visible = LauncherRowsBuilder.visibleApps(base.apps, base.config, appContext.packageName)
         val rows = LauncherRowsBuilder.buildRows(base.apps, base.config, appContext.packageName)
-        val currentFocused = base.focused?.takeIf { f -> visible.any { it.packageName == f.packageName } }
-            ?: rows.firstOrNull()?.apps?.firstOrNull()
-            ?: visible.firstOrNull()
+        val (currentFocused, currentFocusedRowId) = resolveFocusedTarget(
+            rows = rows,
+            visibleApps = visible,
+            savedApp = base.focused,
+            savedRowId = base.rowId,
+        )
 
         val activePeriod = TimeOfDayThemeResolver.periodForHour(ambient.hour)
         val resolvedThemeId = TimeOfDayThemeResolver.resolveThemeId(base.config, ambient.hour)
@@ -243,7 +246,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             deviceVitals = sys.vitals,
             sleepTimer = ambient.sleepTimer,
             focusedApp = currentFocused,
-            focusedRowId = base.rowId ?: rows.firstOrNull()?.id,
+            focusedRowId = currentFocusedRowId,
             returnHomeFocusToken = base.returnHomeFocusToken,
             actionDialogApp = overlay.dialog?.first,
             actionDialogRowId = overlay.dialog?.second,
@@ -1145,16 +1148,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         // Back-to-top on Home screen: cleanly jump focus & scroll back to first tile of top row
+        // (Always bump returnHomeFocusToken so pressing Back from the header or after an external
+        // app returns focus cleanly back to Row 0, Tile 0.)
         val state = uiState.value
         val firstRow = state.rows.firstOrNull()
         val firstApp = firstRow?.apps?.firstOrNull() ?: state.visibleApps.firstOrNull()
         if (firstApp != null) {
-            val alreadyAtTop = state.focusedApp?.packageName == firstApp.packageName &&
-                (firstRow == null || state.focusedRowId == firstRow.id)
-            if (!alreadyAtTop) {
-                _focusedTarget.value = FocusedTarget(app = firstApp, rowId = firstRow?.id)
-                _returnHomeFocusToken.value += 1
-            }
+            _focusedTarget.value = FocusedTarget(app = firstApp, rowId = firstRow?.id)
+            _returnHomeFocusToken.value += 1
         }
         return true
     }
@@ -1324,4 +1325,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val rotationIndex: Int,
         val sleepTimer: SleepTimerState,
     )
+
+    companion object {
+        /**
+         * Resolves a guaranteed-valid (focusedApp, focusedRowId) pair against the current shelves so
+         * programmatic focus restoration never targets a hidden/removed row or app.
+         */
+        internal fun resolveFocusedTarget(
+            rows: List<AppRowModel>,
+            visibleApps: List<AppItem>,
+            savedApp: AppItem?,
+            savedRowId: String?,
+        ): Pair<AppItem?, String?> {
+            val inSavedRow = savedRowId?.let { id ->
+                val row = rows.firstOrNull { it.id == id }
+                val app = savedApp?.let { target -> row?.apps?.firstOrNull { it.packageName == target.packageName } }
+                if (row != null && app != null) app to row.id else null
+            }
+            if (inSavedRow != null) return inSavedRow
+
+            val inAnyRow = savedApp?.let { target ->
+                rows.firstNotNullOfOrNull { row ->
+                    row.apps.firstOrNull { it.packageName == target.packageName }?.let { it to row.id }
+                }
+            }
+            if (inAnyRow != null) return inAnyRow
+
+            val firstInRows = rows.firstOrNull { it.apps.isNotEmpty() }?.let { row ->
+                row.apps.first() to row.id
+            }
+            if (firstInRows != null) return firstInRows
+
+            val fallbackApp = savedApp?.takeIf { target -> visibleApps.any { it.packageName == target.packageName } }
+                ?: visibleApps.firstOrNull()
+            return fallbackApp to rows.firstOrNull()?.id
+        }
+    }
 }

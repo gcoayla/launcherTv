@@ -2,6 +2,7 @@ package com.auratv.launcher.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +24,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -36,6 +41,7 @@ import coil.compose.AsyncImage
 import com.auratv.launcher.model.WatchNextItem
 import com.auratv.launcher.ui.theme.AuraColors
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun WatchNextRow(
     items: List<WatchNextItem>,
@@ -76,6 +82,17 @@ fun WatchNextRow(
         }
 
         LazyRow(
+            modifier = Modifier
+                .focusProperties {
+                    exit = { direction ->
+                        if (direction == FocusDirection.Left || direction == FocusDirection.Right) {
+                            FocusRequester.Cancel
+                        } else {
+                            FocusRequester.Default
+                        }
+                    }
+                }
+                .focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         ) {
