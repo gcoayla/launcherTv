@@ -4,10 +4,10 @@ A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with
 
 ## Live Feature Previews
 
-### Layouts, Auto Time-of-Day Themes & Local Wallpapers
+### Layouts, Card Styles & Auto Time-of-Day Themes
 ![Layouts and Themes Demo](docs/media/demo-layouts-themes.gif)
 
-### Sleep Timer, Living Room Controls, Custom Remote Shortcuts & Localization
+### Glassmorphic Now Playing Bar, Sleep Timer, Living Room Controls & Remote Shortcuts
 ![Living Room Controls and Remote Shortcuts Demo](docs/media/demo-controls-shortcuts.gif)
 
 ## Screenshots
@@ -15,6 +15,10 @@ A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with
 | Cinematic Home | Minimal Dock |
 | :---: | :---: |
 | ![Cinematic Home](docs/media/home-cinematic.png) | ![Minimal Dock](docs/media/home-minimal-dock.png) |
+
+| Square Tiles & Now Playing Bar | Compact Grid |
+| :---: | :---: |
+| ![Square Tiles and Now Playing Bar](docs/media/home-square-tiles.png) | ![Compact Grid](docs/media/home-compact-grid.png) |
 
 | Living Room Controls & Sleep Timer | Auto Time-of-Day Themes |
 | :---: | :---: |
@@ -46,7 +50,7 @@ A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with
     - `/sdcard/Android/data/com.auratv.launcher/files/banners/<package>.png`
     - `/sdcard/Android/data/com.auratv.launcher/files/icons/<package>.png`
 - **Minimal Cinema Header & Worldwide Weather:**
-  - Quiet 3-zone header with live **Open-Meteo weather** (no API key, worldwide D-pad city search + day/night/rain/storm/snow/fog icons), a centered **Now Playing media bar** (album art + track/artist opens the playing app directly, plus inline **Previous / Play-Pause / Next** D-pad controls without opening any drawer), active **Sleep Timer** badge, and minute-aligned clock.
+  - Quiet 3-zone header with live **Open-Meteo weather** (no API key, worldwide D-pad city search + day/night/rain/storm/snow/fog icons), a centered **glassmorphic Now Playing media bar** (album art + track/artist opens the playing app directly, plus inline **Previous / Play-Pause / Next** D-pad controls without opening any drawer), active **Sleep Timer** badge, and minute-aligned clock.
   - Built-in D-pad keyboards for **Custom Header Title**, **Custom Shelf Names**, and **Weather City Search**.
 - **Performance & Bilingual Support:**
   - Foreground-gated background polling (zero idle polling while streaming), minute-aligned clock tickers, event-driven app refresh via `PackageChangeReceiver`, and automatic **English & Spanish (`es`)** localization.
@@ -62,7 +66,7 @@ A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with
 Requires **JDK 17** and the **Android SDK** (`compileSdk 36`).
 
 ```bash
-# Run unit tests (25 unit tests)
+# Run unit tests (29 unit tests)
 ./gradlew testDebugUnitTest testReleaseUnitTest
 
 # Build debug APK
