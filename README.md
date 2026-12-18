@@ -1,6 +1,6 @@
 # Aura TV Launcher
 
-A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with **Kotlin** and **Jetpack Compose** (`minSdk 24` / Android 7.0+, **~1.55 MB** R8-minified release APK, **~35 MB** RAM footprint).
+A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with **Kotlin** and **Jetpack Compose** (`minSdk 24` / Android 7.0+, **1.55 MB** R8-minified release APK, **~35–42 MB** RAM footprint).
 
 ## Live Feature Previews
 
@@ -61,6 +61,25 @@ A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with
 
 ---
 
+## Performance & Footprint
+
+Measured on real 1080p Android TV hardware (1.8 GB RAM, Android 10) and compared against other launchers on the market:
+
+| Metric | Aura TV (`v1.2.2`) | Typical Lightweight 3rd-Party Launchers | Typical Stock / OEM TV Launchers |
+| :--- | :---: | :---: | :---: |
+| **Installed Package Size** | **1.55 MB** (`1,628 KB`, R8-minified) | ~8–18 MB | ~20–47+ MB (launcher + feed/companion stack) |
+| **Runtime RAM (PSS)** | **~35–42 MB** (~2% of a 1.8 GB TV) | ~45–75 MB | ~120–320 MB |
+| **Cold Start / Warm Home Return** | **~500 ms** / **< 50 ms** | ~600–1,000 ms / < 100 ms | ~1.5–4+ s (remote feed reloads) |
+| **Background Polling While Streaming** | **0** (paused automatically in `onStop()`) | Low | Continuous ad, trailer & recommendation sync |
+| **Ads, Telemetry & Play Services Bloat** | **None** (HTTPS-only; optional Open-Meteo weather) | None–Low | Heavy sponsored rows & analytics |
+
+### Why It Stays Fast on Low-RAM TVs
+- **Zero bundled native UI engine:** Compiled directly to R8-shrunk Kotlin + Jetpack Compose with no cross-platform runtime binaries or ad SDKs.
+- **Foreground-gated work:** Periodic weather/status checks and wallpaper rotation stop completely the moment you switch into streaming apps.
+- **Minute-aligned clocks & event-driven app cache:** Clocks wake once per minute instead of every second, and installed apps refresh strictly via `PackageChangeReceiver` rather than rescanning `PackageManager` on every Home press.
+
+---
+
 ## Building Locally
 
 Requires **JDK 17** and the **Android SDK** (`compileSdk 36`).
@@ -109,3 +128,9 @@ adb shell cmd package set-home-activity com.auratv.launcher/.MainActivity
   ```bash
   adb shell cmd package set-home-activity <other.launcher.pkg>/.MainActivity
   ```
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
