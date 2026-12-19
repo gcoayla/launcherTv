@@ -46,6 +46,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +81,7 @@ fun AppActionDialog(
     onDismiss: () -> Unit,
 ) {
     var pickingCategory by remember { mutableStateOf(false) }
+    var sawFreshSelectDown by remember { mutableStateOf(false) }
     val firstItemFocus = remember { FocusRequester() }
 
     BackHandler(enabled = pickingCategory) {
@@ -92,6 +96,36 @@ fun AppActionDialog(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.72f))
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                if (isTvSelectKeyCode(native.keyCode)) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (native.repeatCount == 0) {
+                                sawFreshSelectDown = true
+                                false
+                            } else if (!sawFreshSelectDown) {
+                                // Swallow carried-over long-press repeats from the triggering AppCard
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        KeyEventType.KeyUp -> {
+                            if (!sawFreshSelectDown) {
+                                // Swallow release of the OK hold that opened this dialog
+                                true
+                            } else {
+                                sawFreshSelectDown = false
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
             .padding(vertical = 20.dp),
         contentAlignment = Alignment.Center,
     ) {

@@ -1,5 +1,6 @@
 package com.auratv.launcher.ui.components
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.SoundEffectConstants
 import androidx.compose.animation.animateColorAsState
@@ -23,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +50,80 @@ import com.auratv.launcher.ui.theme.AuraColors
 val LocalTvInteractionEnabled = compositionLocalOf { true }
 val LocalTvFocusSoundEnabled = compositionLocalOf { false }
 
+internal enum class TvSelectKeyAction {
+    NONE,
+    CLICK,
+    LONG_CLICK,
+}
+
+internal fun isTvSelectKeyCode(keyCode: Int): Boolean =
+    keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+        keyCode == KeyEvent.KEYCODE_ENTER ||
+        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+        keyCode == KeyEvent.KEYCODE_BUTTON_A
+
+/**
+ * Tracks fresh select-key presses per focusable surface so held-OK repeats and release KeyUp
+ * events carried over from another view (e.g., holding OK on an AppCard to open AppActionDialog)
+ * can never trigger an accidental click on the newly focused dialog button.
+ */
+internal class TvSelectKeyTracker(
+    private val longPressTimeoutMs: Long = 460L,
+    private val longPressRepeatThreshold: Int = 5,
+) {
+    private var downTimestampMs: Long = 0L
+    private var longPressFired: Boolean = false
+
+    fun reset() {
+        downTimestampMs = 0L
+        longPressFired = false
+    }
+
+    fun onKeyDown(
+        nowMs: Long,
+        repeatCount: Int,
+        isLongPressFlag: Boolean,
+        supportsLongClick: Boolean,
+    ): TvSelectKeyAction {
+        if (repeatCount == 0) {
+            downTimestampMs = nowMs
+            longPressFired = false
+            return TvSelectKeyAction.NONE
+        }
+        if (downTimestampMs <= 0L) {
+            // Carried-over key repeat from before this surface received a fresh KeyDown: swallow it.
+            return TvSelectKeyAction.NONE
+        }
+        if (supportsLongClick && !longPressFired &&
+            (isLongPressFlag || (nowMs - downTimestampMs) >= longPressTimeoutMs || repeatCount >= longPressRepeatThreshold)
+        ) {
+            longPressFired = true
+            return TvSelectKeyAction.LONG_CLICK
+        }
+        return TvSelectKeyAction.NONE
+    }
+
+    fun onKeyUp(
+        nowMs: Long,
+        isCanceled: Boolean,
+        supportsLongClick: Boolean,
+    ): TvSelectKeyAction {
+        val hadDown = downTimestampMs > 0L
+        val heldMs = if (hadDown) (nowMs - downTimestampMs).coerceAtLeast(0L) else 0L
+        val alreadyFired = longPressFired
+        reset()
+
+        if (!hadDown || alreadyFired || isCanceled) {
+            return TvSelectKeyAction.NONE
+        }
+        return if (supportsLongClick && heldMs >= longPressTimeoutMs) {
+            TvSelectKeyAction.LONG_CLICK
+        } else {
+            TvSelectKeyAction.CLICK
+        }
+    }
+}
+
 /**
  * TV-native focusable container with:
  * - Smooth spring scale on D-pad focus
@@ -73,8 +147,7 @@ fun TvActionSurface(
     content: @Composable BoxScope.(isFocused: Boolean) -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    var downTimestamp by remember { mutableLongStateOf(0L) }
-    var longPressFired by remember { mutableStateOf(false) }
+    val selectKeyTracker = remember { TvSelectKeyTracker(longPressTimeoutMs = 480L, longPressRepeatThreshold = 6) }
     val interactionSource = remember { MutableInteractionSource() }
     val interactionEnabled = LocalTvInteractionEnabled.current
     val focusSoundEnabled = LocalTvFocusSoundEnabled.current
@@ -116,8 +189,7 @@ fun TvActionSurface(
                 val newlyFocused = focusedNow && !isFocused
                 isFocused = focusedNow
                 if (!focusedNow) {
-                    downTimestamp = 0L
-                    longPressFired = false
+                    selectKeyTracker.reset()
                 }
                 if (newlyFocused && interactionEnabled) {
                     if (focusSoundEnabled) {
@@ -136,40 +208,36 @@ fun TvActionSurface(
                     }
                     return@onPreviewKeyEvent true
                 }
-                val isSelectKey = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                    keyCode == KeyEvent.KEYCODE_ENTER ||
-                    keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-                    keyCode == KeyEvent.KEYCODE_BUTTON_A
-
-                if (isSelectKey && onLongClick != null) {
+                if (isTvSelectKeyCode(keyCode)) {
+                    val supportsLong = onLongClick != null
                     when (event.type) {
                         KeyEventType.KeyDown -> {
-                            if (native.repeatCount == 0) {
-                                downTimestamp = System.currentTimeMillis()
-                                longPressFired = false
-                            } else if (downTimestamp > 0L && !longPressFired && (System.currentTimeMillis() - downTimestamp >= 480L || native.repeatCount >= 6)) {
-                                longPressFired = true
-                                onLongClick()
-                                return@onPreviewKeyEvent true
+                            val action = selectKeyTracker.onKeyDown(
+                                nowMs = SystemClock.uptimeMillis(),
+                                repeatCount = native.repeatCount,
+                                isLongPressFlag = native.isLongPress,
+                                supportsLongClick = supportsLong,
+                            )
+                            if (action == TvSelectKeyAction.LONG_CLICK) {
+                                onLongClick?.invoke()
                             }
                             return@onPreviewKeyEvent true
                         }
                         KeyEventType.KeyUp -> {
-                            val hadDown = downTimestamp > 0L
-                            val heldMs = if (hadDown) System.currentTimeMillis() - downTimestamp else 0L
-                            val alreadyFired = longPressFired
-                            downTimestamp = 0L
-                            longPressFired = false
-                            if (hadDown && !alreadyFired && !native.isCanceled) {
-                                if (heldMs >= 480L) {
-                                    onLongClick()
-                                } else {
-                                    onClick()
-                                }
+                            when (
+                                selectKeyTracker.onKeyUp(
+                                    nowMs = SystemClock.uptimeMillis(),
+                                    isCanceled = native.isCanceled,
+                                    supportsLongClick = supportsLong,
+                                )
+                            ) {
+                                TvSelectKeyAction.LONG_CLICK -> onLongClick?.invoke()
+                                TvSelectKeyAction.CLICK -> onClick()
+                                TvSelectKeyAction.NONE -> Unit
                             }
                             return@onPreviewKeyEvent true
                         }
-                        else -> Unit
+                        else -> return@onPreviewKeyEvent true
                     }
                 }
                 false

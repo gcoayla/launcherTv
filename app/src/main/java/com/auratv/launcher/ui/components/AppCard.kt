@@ -1,5 +1,6 @@
 package com.auratv.launcher.ui.components
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.SoundEffectConstants
 import androidx.compose.animation.animateColorAsState
@@ -35,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,8 +96,8 @@ fun AppCard(
     handleMenuKeyAsLongClick: Boolean = false,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    var downTimestamp by remember { mutableLongStateOf(0L) }
-    var longPressFired by remember { mutableStateOf(false) }
+    val selectKeyTracker = remember { TvSelectKeyTracker(longPressTimeoutMs = 460L, longPressRepeatThreshold = 5) }
+    var reorderExitArmed by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val interactionEnabled = LocalTvInteractionEnabled.current
     val focusSoundEnabled = LocalTvFocusSoundEnabled.current
@@ -114,6 +114,7 @@ fun AppCard(
 
     // Focus the specific tile entering interactive Reorder Mode.
     LaunchedEffect(isReordering, interactionEnabled) {
+        reorderExitArmed = false
         if (isReordering && interactionEnabled) {
             runCatching { internalRequester.requestFocus() }
         }
@@ -196,8 +197,8 @@ fun AppCard(
                     val newlyFocused = focusedNow && !isFocused
                     isFocused = focusedNow
                     if (!focusedNow) {
-                        downTimestamp = 0L
-                        longPressFired = false
+                        selectKeyTracker.reset()
+                        reorderExitArmed = false
                     }
                     if (newlyFocused && interactionEnabled) {
                         if (focusSoundEnabled) {
@@ -227,7 +228,12 @@ fun AppCard(
                             KeyEvent.KEYCODE_BUTTON_A,
                             KeyEvent.KEYCODE_BACK,
                             KeyEvent.KEYCODE_ESCAPE -> {
-                                if (event.type == KeyEventType.KeyUp && !native.isCanceled) onReorderDone()
+                                if (event.type == KeyEventType.KeyDown && native.repeatCount == 0) {
+                                    reorderExitArmed = true
+                                } else if (event.type == KeyEventType.KeyUp && reorderExitArmed && !native.isCanceled) {
+                                    reorderExitArmed = false
+                                    onReorderDone()
+                                }
                                 return@onPreviewKeyEvent true
                             }
                         }
@@ -241,36 +247,35 @@ fun AppCard(
                         return@onPreviewKeyEvent true
                     }
 
-                    val isSelectKey = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                        keyCode == KeyEvent.KEYCODE_ENTER ||
-                        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-                        keyCode == KeyEvent.KEYCODE_BUTTON_A
-
-                    if (isSelectKey) {
+                    if (isTvSelectKeyCode(keyCode)) {
                         when (event.type) {
                             KeyEventType.KeyDown -> {
-                                if (native.repeatCount == 0) {
-                                    downTimestamp = System.currentTimeMillis()
-                                    longPressFired = false
-                                } else if (downTimestamp > 0L && !longPressFired && (System.currentTimeMillis() - downTimestamp >= 460L || native.repeatCount >= 5)) {
-                                    longPressFired = true
+                                val action = selectKeyTracker.onKeyDown(
+                                    nowMs = SystemClock.uptimeMillis(),
+                                    repeatCount = native.repeatCount,
+                                    isLongPressFlag = native.isLongPress,
+                                    supportsLongClick = true,
+                                )
+                                if (action == TvSelectKeyAction.LONG_CLICK) {
                                     onLongClick()
-                                    return@onPreviewKeyEvent true
                                 }
                                 return@onPreviewKeyEvent true
                             }
                             KeyEventType.KeyUp -> {
-                                val hadDown = downTimestamp > 0L
-                                val heldMs = if (hadDown) System.currentTimeMillis() - downTimestamp else 0L
-                                val fired = longPressFired
-                                downTimestamp = 0L
-                                longPressFired = false
-                                if (hadDown && !fired && !native.isCanceled) {
-                                    if (heldMs >= 460L) onLongClick() else onClick()
+                                when (
+                                    selectKeyTracker.onKeyUp(
+                                        nowMs = SystemClock.uptimeMillis(),
+                                        isCanceled = native.isCanceled,
+                                        supportsLongClick = true,
+                                    )
+                                ) {
+                                    TvSelectKeyAction.LONG_CLICK -> onLongClick()
+                                    TvSelectKeyAction.CLICK -> onClick()
+                                    TvSelectKeyAction.NONE -> Unit
                                 }
                                 return@onPreviewKeyEvent true
                             }
-                            else -> Unit
+                            else -> return@onPreviewKeyEvent true
                         }
                     }
                     false

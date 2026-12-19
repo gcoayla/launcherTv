@@ -12,6 +12,8 @@ import com.auratv.launcher.model.CustomCategory
 import com.auratv.launcher.model.LauncherConfig
 import com.auratv.launcher.model.LayoutMode
 import com.auratv.launcher.safety.SafeIntents
+import com.auratv.launcher.ui.components.TvSelectKeyAction
+import com.auratv.launcher.ui.components.TvSelectKeyTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -259,5 +261,69 @@ class AdversarialQaRegressionTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `hold OK opening dialog swallows carried-over repeats and release KeyUp on newly focused button`() {
+        val cardTracker = TvSelectKeyTracker(longPressTimeoutMs = 460L, longPressRepeatThreshold = 5)
+        val dialogOpenButtonTracker = TvSelectKeyTracker(longPressTimeoutMs = 480L, longPressRepeatThreshold = 6)
+
+        // 1. User presses and holds OK on an AppCard -> triggers LONG_CLICK while OK is still held
+        assertEquals(
+            TvSelectKeyAction.NONE,
+            cardTracker.onKeyDown(nowMs = 1000L, repeatCount = 0, isLongPressFlag = false, supportsLongClick = true),
+        )
+        assertEquals(
+            TvSelectKeyAction.LONG_CLICK,
+            cardTracker.onKeyDown(nowMs = 1470L, repeatCount = 1, isLongPressFlag = true, supportsLongClick = true),
+        )
+
+        // 2. AppActionDialog opens and focuses "Open <App>" while user is still holding OK.
+        //    Subsequent repeats and the release KeyUp land on "Open <App>" and MUST be swallowed.
+        assertEquals(
+            TvSelectKeyAction.NONE,
+            dialogOpenButtonTracker.onKeyDown(nowMs = 1520L, repeatCount = 2, isLongPressFlag = false, supportsLongClick = false),
+        )
+        assertEquals(
+            TvSelectKeyAction.NONE,
+            dialogOpenButtonTracker.onKeyDown(nowMs = 1570L, repeatCount = 3, isLongPressFlag = false, supportsLongClick = false),
+        )
+        assertEquals(
+            TvSelectKeyAction.NONE,
+            dialogOpenButtonTracker.onKeyUp(nowMs = 1650L, isCanceled = false, supportsLongClick = false),
+        )
+
+        // 3. Even if the release KeyUp had landed on the AppCard before focus moved, it must not fire CLICK.
+        assertEquals(
+            TvSelectKeyAction.NONE,
+            cardTracker.onKeyUp(nowMs = 1650L, isCanceled = false, supportsLongClick = true),
+        )
+
+        // 4. Subsequent fresh OK tap on the dialog button works cleanly on the very first press.
+        assertEquals(
+            TvSelectKeyAction.NONE,
+            dialogOpenButtonTracker.onKeyDown(nowMs = 1900L, repeatCount = 0, isLongPressFlag = false, supportsLongClick = false),
+        )
+        assertEquals(
+            TvSelectKeyAction.CLICK,
+            dialogOpenButtonTracker.onKeyUp(nowMs = 1980L, isCanceled = false, supportsLongClick = false),
+        )
+    }
+
+    @Test
+    fun `select key tracker distinguishes short tap, non-repeating long hold, and canceled KeyUp`() {
+        val tracker = TvSelectKeyTracker(longPressTimeoutMs = 460L, longPressRepeatThreshold = 5)
+
+        // Short tap -> CLICK
+        assertEquals(TvSelectKeyAction.NONE, tracker.onKeyDown(100L, 0, false, true))
+        assertEquals(TvSelectKeyAction.CLICK, tracker.onKeyUp(220L, false, true))
+
+        // Long hold without KeyDown repeats -> LONG_CLICK on KeyUp
+        assertEquals(TvSelectKeyAction.NONE, tracker.onKeyDown(500L, 0, false, true))
+        assertEquals(TvSelectKeyAction.LONG_CLICK, tracker.onKeyUp(1020L, false, true))
+
+        // Canceled KeyUp -> NONE
+        assertEquals(TvSelectKeyAction.NONE, tracker.onKeyDown(2000L, 0, false, true))
+        assertEquals(TvSelectKeyAction.NONE, tracker.onKeyUp(2100L, true, true))
     }
 }
