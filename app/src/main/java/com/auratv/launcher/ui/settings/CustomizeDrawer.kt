@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,6 +88,7 @@ import com.auratv.launcher.ui.components.TvCitySearchDialog
 import com.auratv.launcher.ui.components.TvPillButton
 import com.auratv.launcher.ui.components.TvTextInputDialog
 import com.auratv.launcher.ui.theme.AuraColors
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private enum class CustomizeTab {
@@ -118,7 +121,11 @@ fun CustomizeDrawer(
     var activeTab by remember { mutableStateOf(CustomizeTab.STYLE) }
     var subDialog by remember { mutableStateOf(ActiveSubDialog.NONE) }
     var editingShortcutButton by remember { mutableStateOf<RemoteShortcutButton?>(null) }
-    val firstTabFocus = remember { FocusRequester() }
+    val tabListState = rememberLazyListState()
+    val tabFocusRequesters = remember { CustomizeTab.entries.associateWith { FocusRequester() } }
+    val rescanWallpapersFocus = remember { FocusRequester() }
+    val searchCityFocus = remember { FocusRequester() }
+    val createShelfFocus = remember { FocusRequester() }
 
     val parentEnabled = LocalTvInteractionEnabled.current
     val drawerInteractive = parentEnabled && subDialog == ActiveSubDialog.NONE
@@ -127,9 +134,11 @@ fun CustomizeDrawer(
         subDialog = ActiveSubDialog.NONE
     }
 
-    LaunchedEffect(subDialog) {
-        if (subDialog == ActiveSubDialog.NONE) {
-            runCatching { firstTabFocus.requestFocus() }
+    LaunchedEffect(subDialog, parentEnabled) {
+        if (subDialog == ActiveSubDialog.NONE && parentEnabled) {
+            runCatching { tabListState.scrollToItem(activeTab.ordinal) }
+            delay(30L)
+            runCatching { tabFocusRequesters[activeTab]?.requestFocus() }
         }
     }
 
@@ -179,10 +188,11 @@ fun CustomizeDrawer(
 
                 // Scrollable 6-Tab Strip (never truncates in EN or ES)
                 LazyRow(
+                    state = tabListState,
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    itemsIndexed(CustomizeTab.entries) { idx, tab ->
+                    itemsIndexed(CustomizeTab.entries, key = { _, tab -> tab.name }) { _, tab ->
                         val label = when (tab) {
                             CustomizeTab.STYLE -> stringResource(R.string.tab_style)
                             CustomizeTab.CARDS -> stringResource(R.string.tab_cards)
@@ -197,7 +207,7 @@ fun CustomizeDrawer(
                             accentColor = accentColor,
                             compact = true,
                             onClick = { activeTab = tab },
-                            modifier = if (idx == 0) Modifier.focusRequester(firstTabFocus) else Modifier,
+                            modifier = Modifier.focusRequester(tabFocusRequesters.getValue(tab)),
                         )
                     }
                 }
@@ -303,6 +313,7 @@ fun CustomizeDrawer(
                                                 viewModel.refreshLocalWallpapers()
                                                 viewModel.showToast("Scanned local wallpapers folder")
                                             },
+                                            modifier = Modifier.focusRequester(rescanWallpapersFocus),
                                         )
                                         if (state.activeWallpaperPath.isNotBlank() || state.config.rotateLocalWallpapers) {
                                             TvPillButton(
@@ -310,7 +321,10 @@ fun CustomizeDrawer(
                                                 icon = Icons.Rounded.Close,
                                                 accentColor = accentColor,
                                                 compact = true,
-                                                onClick = { viewModel.clearCustomWallpaper() },
+                                                onClick = {
+                                                    viewModel.clearCustomWallpaper()
+                                                    runCatching { rescanWallpapersFocus.requestFocus() }
+                                                },
                                             )
                                         }
                                     }
@@ -576,12 +590,16 @@ fun CustomizeDrawer(
                                                 viewModel.clearCitySearchResults()
                                                 subDialog = ActiveSubDialog.CITY_SEARCH
                                             },
+                                            modifier = Modifier.focusRequester(searchCityFocus),
                                         )
                                         if (state.config.weatherCity.isNotBlank()) {
                                             TvPillButton(
                                                 label = stringResource(R.string.clear),
                                                 icon = Icons.Rounded.Close,
-                                                onClick = { viewModel.clearWeatherCity() },
+                                                onClick = {
+                                                    viewModel.clearWeatherCity()
+                                                    runCatching { searchCityFocus.requestFocus() }
+                                                },
                                                 compact = true,
                                             )
                                         }
@@ -613,43 +631,46 @@ fun CustomizeDrawer(
                                 val categories = state.config.allCategories()
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     categories.forEach { cat ->
-                                        val isHidden = cat.id in state.config.hiddenCategories
-                                        val isCustom = state.config.customCategories.any { it.id == cat.id }
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(Color.White.copy(alpha = 0.05f))
-                                                .border(1.dp, AuraColors.GlassBorder, RoundedCornerShape(14.dp))
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text(
-                                                text = cat.title,
-                                                color = if (isHidden) AuraColors.TextMuted else Color.White,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                modifier = Modifier.weight(1f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                MiniIconAction(Icons.Rounded.ArrowUpward, "Move up") {
-                                                    viewModel.moveCategoryOrder(cat.id, -1)
-                                                }
-                                                MiniIconAction(Icons.Rounded.ArrowDownward, "Move down") {
-                                                    viewModel.moveCategoryOrder(cat.id, +1)
-                                                }
-                                                MiniIconAction(
-                                                    if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                                    if (isHidden) "Show row" else "Hide row",
-                                                ) {
-                                                    viewModel.toggleCategoryHidden(cat.id)
-                                                }
-                                                if (isCustom) {
-                                                    MiniIconAction(Icons.Rounded.DeleteOutline, "Delete category") {
-                                                        viewModel.deleteCustomCategory(cat.id)
+                                        key(cat.id) {
+                                            val isHidden = cat.id in state.config.hiddenCategories
+                                            val isCustom = state.config.customCategories.any { it.id == cat.id }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color.White.copy(alpha = 0.05f))
+                                                    .border(1.dp, AuraColors.GlassBorder, RoundedCornerShape(14.dp))
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = cat.title,
+                                                    color = if (isHidden) AuraColors.TextMuted else Color.White,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    MiniIconAction(Icons.Rounded.ArrowUpward, "Move up") {
+                                                        viewModel.moveCategoryOrder(cat.id, -1)
+                                                    }
+                                                    MiniIconAction(Icons.Rounded.ArrowDownward, "Move down") {
+                                                        viewModel.moveCategoryOrder(cat.id, +1)
+                                                    }
+                                                    MiniIconAction(
+                                                        if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                        if (isHidden) "Show row" else "Hide row",
+                                                    ) {
+                                                        viewModel.toggleCategoryHidden(cat.id)
+                                                    }
+                                                    if (isCustom) {
+                                                        MiniIconAction(Icons.Rounded.DeleteOutline, "Delete category") {
+                                                            viewModel.deleteCustomCategory(cat.id)
+                                                            runCatching { createShelfFocus.requestFocus() }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -668,6 +689,7 @@ fun CustomizeDrawer(
                                         accentColor = accentColor,
                                         compact = true,
                                         onClick = { subDialog = ActiveSubDialog.CUSTOM_SHELF },
+                                        modifier = Modifier.focusRequester(createShelfFocus),
                                     )
                                     CustomCategoryPresets.chunked(3).forEach { chunk ->
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -691,13 +713,20 @@ fun CustomizeDrawer(
                                 item {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         hiddenApps.forEach { app ->
-                                            ActionSettingRow(
-                                                icon = Icons.Rounded.Visibility,
-                                                title = "Restore ${app.label}",
-                                                subtitle = app.packageName,
-                                                accentColor = accentColor,
-                                                onClick = { viewModel.setAppHidden(app.packageName, false) },
-                                            )
+                                            key(app.packageName) {
+                                                ActionSettingRow(
+                                                    icon = Icons.Rounded.Visibility,
+                                                    title = "Restore ${state.config.effectiveLabel(app)}",
+                                                    subtitle = app.packageName,
+                                                    accentColor = accentColor,
+                                                    onClick = {
+                                                        viewModel.setAppHidden(app.packageName, false)
+                                                        if (hiddenApps.size <= 1) {
+                                                            runCatching { createShelfFocus.requestFocus() }
+                                                        }
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -911,6 +940,7 @@ fun CustomizeDrawer(
                     TvCitySearchDialog(
                         results = state.citySearchResults,
                         isSearching = state.isSearchingCities,
+                        hasSearched = state.hasSearchedCities,
                         accentColor = accentColor,
                         onSearch = { viewModel.searchCities(it) },
                         onSelectCity = { city ->

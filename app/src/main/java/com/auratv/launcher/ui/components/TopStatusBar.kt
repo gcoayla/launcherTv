@@ -160,7 +160,9 @@ fun TopStatusBar(
                 letterSpacing = (-0.2).sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 155.dp),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .widthIn(max = 155.dp),
             )
 
             // Whisper-quiet connectivity dot
@@ -174,6 +176,7 @@ fun TopStatusBar(
             // Optional inline weather (frameless text with WMO + Day/Night icon)
             if (config.showWeather && weather != null) {
                 Row(
+                    modifier = Modifier.weight(1f, fill = false),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {

@@ -36,12 +36,15 @@
         android:name=".AuraTvApplication"
         android:allowBackup="true"
         android:banner="@drawable/tv_banner"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.AuraTvLauncher"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        tools:targetApi="s">
 
         <activity
             android:name=".MainActivity"
@@ -70,7 +73,7 @@
         <!-- Optional non-destructive Home button handler (disabled by default until enabled in Accessibility Settings) -->
         <service
             android:name=".safety.HomeButtonAccessibilityService"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/accessibility_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

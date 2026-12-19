@@ -28,12 +28,17 @@ data class AppArtwork(
 
 class AppRepository(private val context: Context) {
 
-    private val artworkCache = ConcurrentHashMap<String, AppArtwork>()
+    private data class CachedArtworkEntry(
+        val lastUpdateTime: Long,
+        val artwork: AppArtwork,
+    )
+
+    private val artworkCache = ConcurrentHashMap<String, CachedArtworkEntry>()
     private val accentCachePrefs by lazy {
         context.getSharedPreferences("aura_tv_accent_cache", Context.MODE_PRIVATE)
     }
 
-    fun getArtwork(packageName: String): AppArtwork? = artworkCache[packageName]
+    fun getArtwork(packageName: String): AppArtwork? = artworkCache[packageName]?.artwork
 
     fun clearArtworkCache() {
         artworkCache.clear()
@@ -60,14 +65,25 @@ class AppRepository(private val context: Context) {
         }
 
         val items = mutableListOf<AppItem>()
+        val pendingAccentWrites = HashMap<String, Int>()
         for ((pkg, pair) in discovered) {
             val (resolveInfo, isTvApp) = pair
             val item = runCatching {
-                buildAppItem(pm, pkg, resolveInfo, isTvApp)
+                buildAppItem(pm, pkg, resolveInfo, isTvApp, pendingAccentWrites)
             }.getOrNull()
             if (item != null) {
                 items.add(item)
             }
+        }
+
+        // Prune uninstalled packages from in-memory artwork cache so RAM stays bounded
+        val activePackages = discovered.keys
+        artworkCache.keys.removeIf { it !in activePackages }
+
+        if (pendingAccentWrites.isNotEmpty()) {
+            accentCachePrefs.edit().apply {
+                pendingAccentWrites.forEach { (k, v) -> putInt(k, v) }
+            }.apply()
         }
 
         items.sortedBy { it.label.lowercase() }
@@ -78,6 +94,7 @@ class AppRepository(private val context: Context) {
         pkg: String,
         resolveInfo: ResolveInfo,
         isTvApp: Boolean,
+        pendingAccentWrites: MutableMap<String, Int>,
     ): AppItem {
         val activityInfo = resolveInfo.activityInfo
         val appInfo = activityInfo.applicationInfo
@@ -97,8 +114,21 @@ class AppRepository(private val context: Context) {
         }
         val isGame = isLegacyGame || isCategoryGame
 
+        val lastUpdateTime = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0L)).lastUpdateTime
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(pkg, 0).lastUpdateTime
+            }
+        }.getOrDefault(0L)
+
         val cached = artworkCache[pkg]
-        val artwork = cached ?: loadAndCacheArtwork(pm, pkg, resolveInfo, appInfo)
+        val artwork = if (cached != null && cached.lastUpdateTime == lastUpdateTime) {
+            cached.artwork
+        } else {
+            loadAndCacheArtwork(pm, pkg, resolveInfo, appInfo, lastUpdateTime, pendingAccentWrites)
+        }
 
         return AppItem(
             packageName = pkg,
@@ -118,6 +148,8 @@ class AppRepository(private val context: Context) {
         pkg: String,
         resolveInfo: ResolveInfo,
         appInfo: ApplicationInfo,
+        lastUpdateTime: Long,
+        pendingAccentWrites: MutableMap<String, Int>,
     ): AppArtwork {
         val bannerDrawable = runCatching {
             resolveInfo.activityInfo.loadBanner(pm)
@@ -136,22 +168,13 @@ class AppRepository(private val context: Context) {
             drawableToBitmap(it, maxW = 160, maxH = 160, preferRgb565 = false)
         }
 
-        val lastUpdateTime = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0L)).lastUpdateTime
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(pkg, 0).lastUpdateTime
-            }
-        }.getOrDefault(0L)
-
         val cacheKey = "${pkg}_$lastUpdateTime"
         val cachedAccent = accentCachePrefs.getInt(cacheKey, 0)
         val accentArgb = if (cachedAccent != 0) {
             cachedAccent
         } else {
             val extracted = extractAccentColor(bannerBitmap ?: iconBitmap, pkg)
-            accentCachePrefs.edit().putInt(cacheKey, extracted).apply()
+            pendingAccentWrites[cacheKey] = extracted
             extracted
         }
 
@@ -160,7 +183,7 @@ class AppRepository(private val context: Context) {
             icon = iconBitmap?.asImageBitmap(),
             accentColorArgb = accentArgb,
         )
-        artworkCache[pkg] = artwork
+        artworkCache[pkg] = CachedArtworkEntry(lastUpdateTime = lastUpdateTime, artwork = artwork)
         return artwork
     }
 
@@ -175,7 +198,11 @@ class AppRepository(private val context: Context) {
                 return candidate
             }
         }
-        val paletteFallbacks = intArrayOf(
+        return fallbackAccentForSeed(fallbackSeed)
+    }
+
+    companion object {
+        private val paletteFallbacks = intArrayOf(
             0xFF38BDF8.toInt(),
             0xFF818CF8.toInt(),
             0xFFF472B6.toInt(),
@@ -183,7 +210,11 @@ class AppRepository(private val context: Context) {
             0xFFFBBF24.toInt(),
             0xFFFB7185.toInt(),
         )
-        return paletteFallbacks[Math.abs(fallbackSeed.hashCode()) % paletteFallbacks.size]
+
+        internal fun fallbackAccentForSeed(fallbackSeed: String): Int {
+            val positiveHash = fallbackSeed.hashCode() and 0x7FFFFFFF
+            return paletteFallbacks[positiveHash % paletteFallbacks.size]
+        }
     }
 
     private fun drawableToBitmap(

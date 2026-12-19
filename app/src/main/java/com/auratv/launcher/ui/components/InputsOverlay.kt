@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -27,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auratv.launcher.model.TvInputItem
@@ -87,45 +91,56 @@ fun InputsOverlay(
                     fontSize = 14.sp,
                 )
             } else {
-                inputs.forEachIndexed { idx, input ->
-                    TvActionSurface(
-                        onClick = { onSelectInput(input) },
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = Color.White.copy(alpha = 0.06f),
-                        focusedContainerColor = Color.White,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier),
-                    ) { focused ->
-                        Row(
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.heightIn(max = 360.dp),
+                ) {
+                    itemsIndexed(inputs, key = { idx, input -> "${idx}_${input.id}" }) { idx, input ->
+                        TvActionSurface(
+                            onClick = { onSelectInput(input) },
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = Color.White.copy(alpha = 0.06f),
+                            focusedContainerColor = Color.White,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
+                                .then(if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier),
+                        ) { focused ->
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Icon(
-                                    Icons.Rounded.SettingsInputHdmi,
-                                    contentDescription = null,
-                                    tint = if (focused) Color.Black else accentColor,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.SettingsInputHdmi,
+                                        contentDescription = null,
+                                        tint = if (focused) Color.Black else accentColor,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = input.label,
+                                        color = if (focused) Color.Black else Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Text(
-                                    text = input.label,
-                                    color = if (focused) Color.Black else Color.White,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = input.typeLabel,
+                                    color = if (focused) Color(0xFF334155) else AuraColors.TextMuted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
                                 )
                             }
-                            Text(
-                                text = input.typeLabel,
-                                color = if (focused) Color(0xFF334155) else AuraColors.TextMuted,
-                                fontSize = 12.sp,
-                            )
                         }
                     }
                 }

@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
@@ -193,6 +193,7 @@ fun TvCitySearchDialog(
     onSearch: (String) -> Unit,
     onSelectCity: (GeocodingCity) -> Unit,
     onDismiss: () -> Unit,
+    hasSearched: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
     val firstKeyFocus = remember { FocusRequester() }
@@ -333,7 +334,11 @@ fun TvCitySearchDialog(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Type at least 2 letters and press Search to find your city.",
+                                text = if (hasSearched) {
+                                    "No matching cities found. Check spelling or TV internet connection."
+                                } else {
+                                    "Type at least 2 letters and press Search to find your city."
+                                },
                                 color = AuraColors.TextMuted,
                                 fontSize = 12.sp,
                             )
@@ -344,7 +349,7 @@ fun TvCitySearchDialog(
                             contentPadding = PaddingValues(vertical = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(results, key = { "${it.name}_${it.latitude}_${it.longitude}" }) { city ->
+                            itemsIndexed(results, key = { idx, it -> "${idx}_${it.name}_${it.latitude}_${it.longitude}" }) { _, city ->
                                 TvActionSurface(
                                     onClick = { onSelectCity(city) },
                                     shape = RoundedCornerShape(12.dp),

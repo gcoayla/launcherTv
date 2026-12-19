@@ -66,6 +66,7 @@ import com.auratv.launcher.ui.ActiveOverlay
 import com.auratv.launcher.ui.LauncherUiState
 import com.auratv.launcher.ui.LauncherViewModel
 import com.auratv.launcher.ui.theme.AuraColors
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 private val SleepDurationsMinutes = listOf(15, 30, 45, 60, 90)
@@ -78,9 +79,14 @@ fun QuickControlsPanel(
     onClose: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
+    val sleepSectionFocus = remember { FocusRequester() }
+    val interactionEnabled = LocalTvInteractionEnabled.current
 
-    LaunchedEffect(Unit) {
-        runCatching { firstFocus.requestFocus() }
+    LaunchedEffect(interactionEnabled) {
+        if (interactionEnabled) {
+            delay(30L)
+            runCatching { firstFocus.requestFocus() }
+        }
     }
 
     Box(
@@ -217,14 +223,16 @@ fun QuickControlsPanel(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            SleepDurationsMinutes.forEach { mins ->
+                            SleepDurationsMinutes.forEachIndexed { idx, mins ->
                                 TvPillButton(
                                     label = "${mins}m",
                                     isActive = timer.isActive && timer.totalMinutes == mins,
                                     accentColor = accentColor,
                                     compact = true,
                                     onClick = { viewModel.startSleepTimer(mins) },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .then(if (idx == 0) Modifier.focusRequester(sleepSectionFocus) else Modifier),
                                 )
                             }
                         }
@@ -247,7 +255,10 @@ fun QuickControlsPanel(
                                     icon = Icons.Rounded.Close,
                                     accentColor = AuraColors.Warning,
                                     compact = true,
-                                    onClick = { viewModel.cancelSleepTimer() },
+                                    onClick = {
+                                        viewModel.cancelSleepTimer()
+                                        runCatching { sleepSectionFocus.requestFocus() }
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
                             }

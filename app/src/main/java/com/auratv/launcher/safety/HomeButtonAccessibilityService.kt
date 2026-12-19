@@ -39,6 +39,7 @@ class HomeButtonAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (CrashRecoveryStore.isSafeRecoveryTriggered(this)) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
 

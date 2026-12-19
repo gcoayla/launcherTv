@@ -1,5 +1,6 @@
 package com.auratv.launcher.safety
 
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import com.auratv.launcher.media.NowPlayingListenerService
 import com.auratv.launcher.model.AppItem
 import com.auratv.launcher.model.WatchNextItem
 
@@ -132,25 +134,76 @@ object SafeIntents {
 
     fun isNotificationListenerEnabled(context: Context): Boolean {
         return runCatching {
+            val expected = ComponentName(context, NowPlayingListenerService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm != null) {
+                    return@runCatching nm.isNotificationListenerAccessGranted(expected)
+                }
+            }
             val enabled = Settings.Secure.getString(
                 context.contentResolver,
                 "enabled_notification_listeners"
             ) ?: return@runCatching false
-            enabled.contains(context.packageName, ignoreCase = true)
+            enabled.split(':')
+                .mapNotNull { ComponentName.unflattenFromString(it.trim()) }
+                .any { it == expected }
         }.getOrDefault(false)
+    }
+
+    private val blockedWatchNextActions = setOf(
+        Intent.ACTION_DELETE,
+        "android.intent.action.UNINSTALL_PACKAGE",
+        "android.intent.action.INSTALL_PACKAGE",
+        "android.intent.action.FACTORY_RESET",
+        "android.intent.action.MASTER_CLEAR",
+        Intent.ACTION_SHUTDOWN,
+        Intent.ACTION_REBOOT,
+    )
+
+    internal fun isWatchNextTargetAllowed(
+        expectedPackage: String,
+        intentPackage: String?,
+        componentPackage: String?,
+        action: String?,
+    ): Boolean {
+        if (expectedPackage.isBlank()) return false
+        if (action != null && action in blockedWatchNextActions) return false
+        if (componentPackage != null && componentPackage != expectedPackage) return false
+        if (intentPackage != null && intentPackage != expectedPackage) return false
+        return true
     }
 
     fun launchWatchNextItem(context: Context, item: WatchNextItem): Result<Unit> {
         val intentUri = item.intentUri
-        if (!intentUri.isNullOrBlank()) {
+        if (!intentUri.isNullOrBlank() && item.packageName.isNotBlank()) {
             val parsed = runCatching {
-                Intent.parseUri(intentUri, Intent.URI_INTENT_SCHEME).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+                Intent.parseUri(intentUri, Intent.URI_INTENT_SCHEME)
             }.getOrNull()
-            if (parsed != null) {
-                val res = runCatching { context.startActivity(parsed) }
-                if (res.isSuccess) return Result.success(Unit)
+            if (parsed != null && isWatchNextTargetAllowed(
+                    expectedPackage = item.packageName,
+                    intentPackage = parsed.`package`,
+                    componentPackage = parsed.component?.packageName,
+                    action = parsed.action,
+                )
+            ) {
+                parsed.selector = null
+                parsed.clipData = null
+                val uriGrantMask = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                parsed.flags = (parsed.flags and uriGrantMask.inv()) or Intent.FLAG_ACTIVITY_NEW_TASK
+                if (parsed.component == null && parsed.`package` == null) {
+                    parsed.setPackage(item.packageName)
+                }
+                val resolvedPkg = runCatching {
+                    parsed.resolveActivity(context.packageManager)?.packageName
+                }.getOrNull()
+                if (resolvedPkg == item.packageName) {
+                    val res = runCatching { context.startActivity(parsed) }
+                    if (res.isSuccess) return Result.success(Unit)
+                }
             }
         }
         if (item.packageName.isNotBlank()) {
@@ -242,12 +295,22 @@ object SafeIntents {
     }
 
     fun isAccessibilityHomeHandlerEnabled(context: Context): Boolean {
+        if (HomeButtonAccessibilityService.isConnected()) return true
         return runCatching {
+            val accessibilityEnabled = Settings.Secure.getInt(
+                context.contentResolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                0,
+            )
+            if (accessibilityEnabled != 1) return@runCatching false
             val enabledServices = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             ) ?: return@runCatching false
-            enabledServices.contains(context.packageName, ignoreCase = true)
+            val expected = ComponentName(context, HomeButtonAccessibilityService::class.java)
+            enabledServices.split(':')
+                .mapNotNull { ComponentName.unflattenFromString(it.trim()) }
+                .any { it == expected }
         }.getOrDefault(false)
     }
 

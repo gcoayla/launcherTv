@@ -154,4 +154,56 @@ object LauncherRowsBuilder {
         mutable.add(targetIndex, item)
         return mutable
     }
+
+    /**
+     * Reorders [packageName] among the currently visible entries while preserving any hidden,
+     * filtered, or temporarily uninstalled packages in [fullOrder] at their original positions.
+     */
+    fun reorderVisibleWithinFull(
+        fullOrder: List<String>,
+        visibleOrder: List<String>,
+        packageName: String,
+        delta: Int,
+    ): List<String> {
+        val updatedVisible = movePackageInOrder(visibleOrder, packageName, delta)
+        if (updatedVisible == visibleOrder) return fullOrder
+
+        val visibleSet = visibleOrder.toSet()
+        val queue = ArrayDeque(updatedVisible)
+        val merged = mutableListOf<String>()
+        for (pkg in fullOrder) {
+            if (pkg in visibleSet) {
+                if (queue.isNotEmpty()) merged.add(queue.removeFirst())
+            } else {
+                merged.add(pkg)
+            }
+        }
+        while (queue.isNotEmpty()) {
+            merged.add(queue.removeFirst())
+        }
+        return merged.distinct()
+    }
+
+    /**
+     * Generates a collision-free custom category ID for arbitrary Unicode/ASCII titles
+     * without ever colliding with built-in or reserved row keys.
+     */
+    fun uniqueCustomCategoryId(title: String, existingIds: Set<String>): String {
+        val slug = title.trim()
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .take(32)
+        val hashSuffix = (title.trim().lowercase().hashCode() and 0x7FFFFFFF).toString(16).take(6)
+        val base = if (slug.isNotEmpty()) "custom_$slug" else "custom_$hashSuffix"
+        val forbidden = existingIds + BuiltInCategories.reservedRowIds + BuiltInCategories.builtInIds
+        if (base !in forbidden) return base
+        val hashed = "${base}_$hashSuffix"
+        if (hashed !in forbidden) return hashed
+        var counter = 2
+        while ("${hashed}_$counter" in forbidden) {
+            counter++
+        }
+        return "${hashed}_$counter"
+    }
 }

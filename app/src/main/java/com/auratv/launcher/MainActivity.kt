@@ -26,7 +26,9 @@ class MainActivity : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    viewModel.handleBackPress()
+                    if (!viewModel.handleBackPress()) {
+                        finish()
+                    }
                 }
             },
         )
@@ -54,6 +56,11 @@ class MainActivity : ComponentActivity() {
         viewModel.setForegroundActive(false)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        viewModel.onTrimMemory(level)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.getBooleanExtra(EXTRA_RETURN_HOME, false)) {
@@ -62,6 +69,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event?.isCanceled == true) {
+            return false
+        }
         if (viewModel.handleRemoteShortcutKey(keyCode)) {
             return true
         }

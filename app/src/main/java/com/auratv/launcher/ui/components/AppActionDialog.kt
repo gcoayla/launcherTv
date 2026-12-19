@@ -1,5 +1,6 @@
 package com.auratv.launcher.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,6 +80,10 @@ fun AppActionDialog(
     var pickingCategory by remember { mutableStateOf(false) }
     val firstItemFocus = remember { FocusRequester() }
 
+    BackHandler(enabled = pickingCategory) {
+        pickingCategory = false
+    }
+
     LaunchedEffect(pickingCategory) {
         runCatching { firstItemFocus.requestFocus() }
     }
@@ -85,17 +91,18 @@ fun AppActionDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f)),
+            .background(Color.Black.copy(alpha = 0.72f))
+            .padding(vertical = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .width(440.dp)
+                .width(448.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(Color(0xF50E1525))
                 .border(1.5.dp, AuraColors.GlassBorderStrong, RoundedCornerShape(24.dp))
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 22.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Header
             Row(
@@ -149,8 +156,8 @@ fun AppActionDialog(
                     letterSpacing = 1.sp,
                 )
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height(240.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.heightIn(max = 270.dp),
                 ) {
                     items(categories.withIndex().toList(), key = { it.value.id }) { (idx, category) ->
                         val selected = category.id == currentCategoryId
@@ -176,74 +183,93 @@ fun AppActionDialog(
                     }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DialogActionRow(
-                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                        label = "Open $displayLabel",
-                        accentColor = accentColor,
-                        onClick = {
-                            onDismiss()
-                            onLaunch()
-                        },
-                        modifier = Modifier.focusRequester(firstItemFocus),
-                    )
-                    DialogActionRow(
-                        icon = if (isPinned) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        label = if (isPinned) "Remove from Favorites" else "Pin to Favorites",
-                        accentColor = AuraColors.Warning,
-                        onClick = {
-                            onTogglePin()
-                            onDismiss()
-                        },
-                    )
-                    DialogActionRow(
-                        icon = Icons.Rounded.Palette,
-                        label = "Customize Icon, Banner & Name",
-                        accentColor = accentColor,
-                        onClick = onCustomizeAppearance,
-                    )
-                    if (onStartReorder != null && rowId != null && rowId != BuiltInCategories.RECENT) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.heightIn(max = 390.dp),
+                ) {
+                    item(key = "open") {
                         DialogActionRow(
-                            icon = Icons.Rounded.SwapHoriz,
-                            label = "Move Position in Row",
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            label = "Open $displayLabel",
                             accentColor = accentColor,
-                            onClick = onStartReorder,
-                        )
-                    }
-                    DialogActionRow(
-                        icon = Icons.Rounded.Category,
-                        label = "Change Category",
-                        accentColor = accentColor,
-                        onClick = { pickingCategory = true },
-                    )
-                    DialogActionRow(
-                        icon = if (isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                        label = if (isHidden) "Restore (Unhide App)" else "Hide from Home Screen",
-                        accentColor = AuraColors.TextSecondary,
-                        onClick = {
-                            onToggleHidden()
-                            onDismiss()
-                        },
-                    )
-                    DialogActionRow(
-                        icon = Icons.Rounded.Info,
-                        label = "App Info (Android Settings)",
-                        accentColor = AuraColors.TextSecondary,
-                        onClick = {
-                            onDismiss()
-                            onOpenAppInfo()
-                        },
-                    )
-                    if (!app.isSystemApp) {
-                        DialogActionRow(
-                            icon = Icons.Rounded.DeleteOutline,
-                            label = "Uninstall App",
-                            accentColor = AuraColors.Danger,
                             onClick = {
                                 onDismiss()
-                                onUninstall()
+                                onLaunch()
+                            },
+                            modifier = Modifier.focusRequester(firstItemFocus),
+                        )
+                    }
+                    item(key = "pin") {
+                        DialogActionRow(
+                            icon = if (isPinned) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            label = if (isPinned) "Remove from Favorites" else "Pin to Favorites",
+                            accentColor = AuraColors.Warning,
+                            onClick = {
+                                onTogglePin()
+                                onDismiss()
                             },
                         )
+                    }
+                    item(key = "customize") {
+                        DialogActionRow(
+                            icon = Icons.Rounded.Palette,
+                            label = "Customize Icon, Banner & Name",
+                            accentColor = accentColor,
+                            onClick = onCustomizeAppearance,
+                        )
+                    }
+                    if (onStartReorder != null && rowId != null && rowId != BuiltInCategories.RECENT) {
+                        item(key = "reorder") {
+                            DialogActionRow(
+                                icon = Icons.Rounded.SwapHoriz,
+                                label = "Move Position in Row",
+                                accentColor = accentColor,
+                                onClick = onStartReorder,
+                            )
+                        }
+                    }
+                    item(key = "category") {
+                        DialogActionRow(
+                            icon = Icons.Rounded.Category,
+                            label = "Change Category",
+                            accentColor = accentColor,
+                            onClick = { pickingCategory = true },
+                        )
+                    }
+                    item(key = "hide") {
+                        DialogActionRow(
+                            icon = if (isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                            label = if (isHidden) "Restore (Unhide App)" else "Hide from Home Screen",
+                            accentColor = AuraColors.TextSecondary,
+                            onClick = {
+                                onToggleHidden()
+                                onDismiss()
+                            },
+                        )
+                    }
+                    item(key = "info") {
+                        DialogActionRow(
+                            icon = Icons.Rounded.Info,
+                            label = "App Info (Android Settings)",
+                            accentColor = AuraColors.TextSecondary,
+                            onClick = {
+                                onDismiss()
+                                onOpenAppInfo()
+                            },
+                        )
+                    }
+                    if (!app.isSystemApp) {
+                        item(key = "uninstall") {
+                            DialogActionRow(
+                                icon = Icons.Rounded.DeleteOutline,
+                                label = "Uninstall App",
+                                accentColor = AuraColors.Danger,
+                                onClick = {
+                                    onDismiss()
+                                    onUninstall()
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -273,7 +299,7 @@ private fun DialogActionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

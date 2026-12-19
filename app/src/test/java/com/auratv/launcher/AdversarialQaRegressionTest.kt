@@ -1,0 +1,263 @@
+package com.auratv.launcher
+
+import android.content.Intent
+import com.auratv.launcher.data.AppRepository
+import com.auratv.launcher.data.BackupStorageHelper
+import com.auratv.launcher.data.LauncherConfigCodec
+import com.auratv.launcher.data.LauncherRowsBuilder
+import com.auratv.launcher.model.AppItem
+import com.auratv.launcher.model.BuiltInCategories
+import com.auratv.launcher.model.CardStyle
+import com.auratv.launcher.model.CustomCategory
+import com.auratv.launcher.model.LauncherConfig
+import com.auratv.launcher.model.LayoutMode
+import com.auratv.launcher.safety.SafeIntents
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.io.path.createTempDirectory
+
+class AdversarialQaRegressionTest {
+
+    @Test
+    fun `sanitizes duplicate categoryOrder and reserved customCategory ids preventing LazyColumn crashes`() {
+        val maliciousJson = """
+            {
+              "configVersion": 2,
+              "categoryOrder": [
+                "streaming", "streaming", "favorites", "recent",
+                "watch_next_shelf", "music", "nonexistent", "custom_kids", "custom_kids"
+              ],
+              "customCategories": [
+                { "id": "favorites", "title": "Hijack Favorites" },
+                { "id": "watch_next_shelf", "title": "Hijack Watch Next" },
+                { "id": "streaming", "title": "Shadow Builtin" },
+                { "id": "custom_kids", "title": "Kids" },
+                { "id": "custom_kids", "title": "Kids Duplicate" },
+                { "id": "   ", "title": "Blank ID" }
+              ],
+              "hiddenCategories": ["music", "nonexistent"],
+              "appCategoryOverrides": {
+                "com.example.a": "custom_kids",
+                "com.example.b": "deleted_cat"
+              }
+            }
+        """.trimIndent()
+
+        val decoded = LauncherConfigCodec.decodeOrNull(maliciousJson)
+        assertNotNull(decoded)
+        val cfg = decoded!!
+
+        // No duplicate IDs or reserved keys in customCategories or categoryOrder
+        assertEquals(listOf(CustomCategory("custom_kids", "Kids")), cfg.customCategories)
+        assertEquals(listOf("streaming", "music", "custom_kids"), cfg.categoryOrder)
+        assertEquals(setOf("music"), cfg.hiddenCategories)
+        assertEquals(mapOf("com.example.a" to "custom_kids"), cfg.appCategoryOverrides)
+
+        // allCategories() must have strictly unique IDs and zero reserved row keys
+        val allCats = cfg.allCategories()
+        assertEquals(allCats.size, allCats.map { it.id }.distinct().size)
+        assertTrue(allCats.none { it.id in BuiltInCategories.reservedRowIds })
+
+        // Even an unsanitized LauncherConfig constructed directly must never emit duplicate row IDs
+        val rawUnsanitized = LauncherConfig(
+            categoryOrder = listOf("streaming", "streaming", "favorites", "utilities"),
+            customCategories = listOf(
+                CustomCategory("favorites", "Bad"),
+                CustomCategory("custom_dup", "Dup 1"),
+                CustomCategory("custom_dup", "Dup 2"),
+            ),
+            pinnedPackages = listOf("com.netflix.ninja"),
+            recentLaunches = listOf("com.netflix.ninja"),
+        )
+        val apps = listOf(
+            AppItem("com.netflix.ninja", "Netflix", "Main", true, false, false, BuiltInCategories.STREAMING, 0xFFE50914.toInt(), true),
+            AppItem("com.android.settings", "Settings", "Main", true, false, true, BuiltInCategories.UTILITIES, 0xFF38BDF8.toInt(), false),
+        )
+        val rows = LauncherRowsBuilder.buildRows(apps, rawUnsanitized)
+        assertEquals(rows.size, rows.map { it.id }.distinct().size)
+    }
+
+    @Test
+    fun `decodes unknown enum constants and null fields gracefully via coerceInputValues`() {
+        val futureBackupJson = """
+            {
+              "configVersion": 99,
+              "layoutMode": "FUTURE_3D_CAROUSEL",
+              "cardStyle": "HEXAGON_TILE",
+              "greetingText": "My Living Room",
+              "weatherCity": "Tokyo"
+            }
+        """.trimIndent()
+
+        val decoded = LauncherConfigCodec.decodeOrNull(futureBackupJson)
+        assertNotNull(decoded)
+        assertEquals(LayoutMode.CINEMATIC, decoded!!.layoutMode)
+        assertEquals(CardStyle.BANNER_16_9, decoded.cardStyle)
+        assertEquals("My Living Room", decoded.greetingText)
+        assertEquals("Tokyo", decoded.weatherCity)
+    }
+
+    @Test
+    fun `sanitizes NaN dim alpha and rejects path traversal or unsafe URI schemes`() {
+        val hostile = LauncherConfig(
+            wallpaperDimAlpha = Float.NaN,
+            customWallpaperUrl = "/sdcard/../../etc/passwd",
+            customAppBanners = mapOf(
+                "com.a" to "javascript:alert(1)",
+                "com.b" to "preset:cinema_gold",
+                "com.c" to "https://cdn.example.com/banner.webp",
+            ),
+            customAppIcons = mapOf(
+                "com.a" to "file:///data/data/com.auratv.launcher/../other.png",
+                "com.b" to "glyph:movie",
+            ),
+        )
+        val clean = LauncherConfigCodec.sanitize(hostile)
+        assertEquals(0.38f, clean.wallpaperDimAlpha, 0.001f)
+        assertEquals("", clean.customWallpaperUrl)
+        assertFalse("com.a" in clean.customAppBanners)
+        assertEquals("preset:cinema_gold", clean.customAppBanners["com.b"])
+        assertEquals("https://cdn.example.com/banner.webp", clean.customAppBanners["com.c"])
+        assertFalse("com.a" in clean.customAppIcons)
+        assertEquals("glyph:movie", clean.customAppIcons["com.b"])
+    }
+
+    @Test
+    fun `watch next intent validator blocks cross-package redirection and dangerous actions`() {
+        // Legitimate same-package deep link
+        assertTrue(
+            SafeIntents.isWatchNextTargetAllowed(
+                expectedPackage = "com.netflix.ninja",
+                intentPackage = "com.netflix.ninja",
+                componentPackage = "com.netflix.ninja",
+                action = Intent.ACTION_VIEW,
+            )
+        )
+        // Implicit deep link without component/package (will be explicitly pinned to expectedPackage)
+        assertTrue(
+            SafeIntents.isWatchNextTargetAllowed(
+                expectedPackage = "com.netflix.ninja",
+                intentPackage = null,
+                componentPackage = null,
+                action = Intent.ACTION_VIEW,
+            )
+        )
+        // Cross-package component hijacking
+        assertFalse(
+            SafeIntents.isWatchNextTargetAllowed(
+                expectedPackage = "com.netflix.ninja",
+                intentPackage = null,
+                componentPackage = "com.android.settings",
+                action = Intent.ACTION_VIEW,
+            )
+        )
+        // Cross-package target package hijacking
+        assertFalse(
+            SafeIntents.isWatchNextTargetAllowed(
+                expectedPackage = "com.netflix.ninja",
+                intentPackage = "com.evil.app",
+                componentPackage = null,
+                action = Intent.ACTION_VIEW,
+            )
+        )
+        // Dangerous actions
+        assertFalse(
+            SafeIntents.isWatchNextTargetAllowed(
+                expectedPackage = "com.netflix.ninja",
+                intentPackage = "com.netflix.ninja",
+                componentPackage = null,
+                action = Intent.ACTION_DELETE,
+            )
+        )
+        assertFalse(
+            SafeIntents.isWatchNextTargetAllowed(
+                expectedPackage = "com.netflix.ninja",
+                intentPackage = "com.netflix.ninja",
+                componentPackage = null,
+                action = "android.intent.action.UNINSTALL_PACKAGE",
+            )
+        )
+        // Missing expected package
+        assertFalse(
+            SafeIntents.isWatchNextTargetAllowed(
+                expectedPackage = "",
+                intentPackage = null,
+                componentPackage = null,
+                action = Intent.ACTION_VIEW,
+            )
+        )
+    }
+
+    @Test
+    fun `reordering visible favorites preserves hidden and filtered pinned packages`() {
+        val fullPinned = listOf("com.a", "com.hidden", "com.b", "com.sideloaded", "com.c")
+        val visiblePinned = listOf("com.a", "com.b", "com.c")
+
+        val movedRight = LauncherRowsBuilder.reorderVisibleWithinFull(
+            fullOrder = fullPinned,
+            visibleOrder = visiblePinned,
+            packageName = "com.a",
+            delta = +1,
+        )
+        assertEquals(listOf("com.b", "com.hidden", "com.a", "com.sideloaded", "com.c"), movedRight)
+
+        val movedLeft = LauncherRowsBuilder.reorderVisibleWithinFull(
+            fullOrder = movedRight,
+            visibleOrder = listOf("com.b", "com.a", "com.c"),
+            packageName = "com.c",
+            delta = -1,
+        )
+        assertEquals(listOf("com.b", "com.hidden", "com.c", "com.sideloaded", "com.a"), movedLeft)
+    }
+
+    @Test
+    fun `generates unique non-colliding category ids for international and accented titles`() {
+        val existing = BuiltInCategories.defaultCategoryOrder.toMutableSet()
+        val id1 = LauncherRowsBuilder.uniqueCustomCategoryId("Más", existing)
+        existing.add(id1)
+        val id2 = LauncherRowsBuilder.uniqueCustomCategoryId("Mís", existing)
+        existing.add(id2)
+        val id3 = LauncherRowsBuilder.uniqueCustomCategoryId("アニメ", existing)
+        existing.add(id3)
+        val id4 = LauncherRowsBuilder.uniqueCustomCategoryId("映画", existing)
+        existing.add(id4)
+        val id5 = LauncherRowsBuilder.uniqueCustomCategoryId("Favorites", existing)
+
+        val generated = listOf(id1, id2, id3, id4, id5)
+        assertEquals(generated.size, generated.distinct().size)
+        assertTrue(generated.all { it.isNotBlank() && it !in BuiltInCategories.reservedRowIds })
+        assertNotEquals(id1, id2)
+        assertNotEquals(id3, id4)
+    }
+
+    @Test
+    fun `fallbackAccentForSeed handles Int MIN_VALUE hashCode without throwing`() {
+        // "polygenelubricants".hashCode() == Integer.MIN_VALUE (-2147483648)
+        assertEquals(Int.MIN_VALUE, "polygenelubricants".hashCode())
+        val color = AppRepository.fallbackAccentForSeed("polygenelubricants")
+        assertNotEquals(0, color)
+    }
+
+    @Test
+    fun `backup storage helper enforces maximum file size bound`() {
+        val tempDir = createTempDirectory(prefix = "aura_backup_test").toFile()
+        try {
+            val small = File(tempDir, "ok.json").apply { writeText("""{"configVersion":2}""") }
+            assertEquals("""{"configVersion":2}""", BackupStorageHelper.readBoundedText(small, 1024L))
+
+            val huge = File(tempDir, "huge.json").apply { writeText("x".repeat(2048)) }
+            assertNull(BackupStorageHelper.readBoundedText(huge, 1024L))
+
+            val empty = File(tempDir, "empty.json").apply { writeText("") }
+            assertNull(BackupStorageHelper.readBoundedText(empty, 1024L))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+}

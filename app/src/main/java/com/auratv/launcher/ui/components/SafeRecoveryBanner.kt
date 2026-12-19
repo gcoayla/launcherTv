@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -31,6 +33,7 @@ fun SafeRecoveryBanner(
     onResetPreferences: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    primaryActionFocusRequester: FocusRequester? = null,
 ) {
     Row(
         modifier = modifier
@@ -82,6 +85,11 @@ fun SafeRecoveryBanner(
                 onClick = onResetPreferences,
                 accentColor = AuraColors.Danger,
                 compact = true,
+                modifier = if (primaryActionFocusRequester != null) {
+                    Modifier.focusRequester(primaryActionFocusRequester)
+                } else {
+                    Modifier
+                },
             )
             TvPillButton(
                 label = "Dismiss",

@@ -37,6 +37,7 @@ import com.auratv.launcher.model.CardStyle
 import com.auratv.launcher.model.LabelDisplayMode
 import com.auratv.launcher.model.LauncherConfig
 import com.auratv.launcher.ui.theme.AuraColors
+import kotlinx.coroutines.delay
 
 private enum class AppDrawerFilter(val label: String) {
     ALL("All"),
@@ -64,12 +65,25 @@ fun AllAppsOverlay(
     var filter by remember { mutableStateOf(AppDrawerFilter.ALL) }
     var sort by remember { mutableStateOf(AppDrawerSort.ALPHABETICAL) }
     val firstTabFocus = remember { FocusRequester() }
+    val interactionEnabled = LocalTvInteractionEnabled.current
 
-    LaunchedEffect(Unit) {
-        runCatching { firstTabFocus.requestFocus() }
+    // Restore focus both on initial open AND whenever a stacked AppAction/AppAppearance dialog closes
+    LaunchedEffect(interactionEnabled) {
+        if (interactionEnabled) {
+            delay(30L)
+            runCatching { firstTabFocus.requestFocus() }
+        }
     }
 
-    val displayedApps = remember(allApps, config.hiddenPackages, config.launchCounts, config.recentLaunches, filter, sort) {
+    val displayedApps = remember(
+        allApps,
+        config.hiddenPackages,
+        config.customAppNames,
+        config.launchCounts,
+        config.recentLaunches,
+        filter,
+        sort,
+    ) {
         val filtered = when (filter) {
             AppDrawerFilter.ALL -> allApps.filter { it.packageName !in config.hiddenPackages }
             AppDrawerFilter.TV_ONLY -> allApps.filter { it.isTvApp && it.packageName !in config.hiddenPackages }
@@ -77,16 +91,16 @@ fun AllAppsOverlay(
             AppDrawerFilter.HIDDEN -> allApps.filter { it.packageName in config.hiddenPackages }
         }
         when (sort) {
-            AppDrawerSort.ALPHABETICAL -> filtered.sortedBy { it.label.lowercase() }
+            AppDrawerSort.ALPHABETICAL -> filtered.sortedBy { config.effectiveLabel(it).lowercase() }
             AppDrawerSort.MOST_USED -> filtered.sortedWith(
                 compareByDescending<AppItem> { config.launchCounts[it.packageName] ?: 0 }
-                    .thenBy { it.label.lowercase() }
+                    .thenBy { config.effectiveLabel(it).lowercase() }
             )
             AppDrawerSort.RECENT -> {
                 val recentIndex = config.recentLaunches.withIndex().associate { it.value to it.index }
                 filtered.sortedWith(
                     compareBy<AppItem> { recentIndex[it.packageName] ?: Int.MAX_VALUE }
-                        .thenBy { it.label.lowercase() }
+                        .thenBy { config.effectiveLabel(it).lowercase() }
                 )
             }
         }
@@ -192,6 +206,7 @@ fun AllAppsOverlay(
                             onLongClick = { onOpenActions(app) },
                             onReorderMove = {},
                             onReorderDone = {},
+                            handleMenuKeyAsLongClick = true,
                         )
                     }
                 }

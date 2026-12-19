@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -30,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -49,8 +52,20 @@ fun WatchNextRow(
     accentColor: Color,
     onLaunchItem: (WatchNextItem) -> Unit,
     modifier: Modifier = Modifier,
+    firstFocusRequester: FocusRequester? = null,
+    focusRestoreToken: Int = 0,
+    restoreFirstItemOnToken: Boolean = false,
 ) {
     if (items.isEmpty()) return
+
+    val firstCardFocus = firstFocusRequester ?: remember { FocusRequester() }
+    val interactionEnabled = LocalTvInteractionEnabled.current
+
+    LaunchedEffect(focusRestoreToken, restoreFirstItemOnToken) {
+        if (focusRestoreToken > 0 && restoreFirstItemOnToken && interactionEnabled) {
+            runCatching { firstCardFocus.requestFocus() }
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -96,12 +111,13 @@ fun WatchNextRow(
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         ) {
-            items(items, key = { "wn_${it.id}_${it.packageName}" }) { item ->
+            itemsIndexed(items, key = { _, it -> "wn_${it.id}_${it.packageName}" }) { idx, item ->
                 WatchNextCard(
                     item = item,
                     cornerRadiusDp = cornerRadiusDp,
                     accentColor = accentColor,
                     onClick = { onLaunchItem(item) },
+                    modifier = if (idx == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
                 )
             }
         }
@@ -114,6 +130,7 @@ private fun WatchNextCard(
     cornerRadiusDp: Int,
     accentColor: Color,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(cornerRadiusDp.dp)
 
@@ -126,7 +143,7 @@ private fun WatchNextCard(
         borderColor = Color.White.copy(alpha = 0.16f),
         focusedBorderColor = Color.White,
         focusedBorderWidth = 3.dp,
-        modifier = Modifier.size(width = 256.dp, height = 144.dp),
+        modifier = modifier.size(width = 256.dp, height = 144.dp),
     ) { focused ->
         Box(modifier = Modifier.fillMaxSize()) {
             // Poster artwork via Coil

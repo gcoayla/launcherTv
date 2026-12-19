@@ -36,8 +36,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.auratv.launcher.data.AppArtwork
 import com.auratv.launcher.model.AppItem
 import com.auratv.launcher.model.CardSize
@@ -65,9 +67,14 @@ fun SearchOverlay(
 ) {
     var query by remember { mutableStateOf("") }
     val firstKeyFocus = remember { FocusRequester() }
+    val interactionEnabled = LocalTvInteractionEnabled.current
 
-    LaunchedEffect(Unit) {
-        runCatching { firstKeyFocus.requestFocus() }
+    // Restore focus both on initial open AND whenever a stacked AppAction/AppAppearance dialog closes
+    LaunchedEffect(interactionEnabled) {
+        if (interactionEnabled) {
+            delay(30L)
+            runCatching { firstKeyFocus.requestFocus() }
+        }
     }
 
     val filtered = remember(allApps, query, config.customAppNames) {
@@ -112,6 +119,8 @@ fun SearchOverlay(
                         color = if (query.isEmpty()) AuraColors.TextMuted else Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -161,7 +170,11 @@ fun SearchOverlay(
                             row.forEachIndexed { colIdx, key ->
                                 val isSpace = key == "SPACE"
                                 TvActionSurface(
-                                    onClick = { query += if (isSpace) " " else key },
+                                    onClick = {
+                                        if (query.length < 48) {
+                                            query += if (isSpace) " " else key
+                                        }
+                                    },
                                     shape = RoundedCornerShape(10.dp),
                                     focusedScale = 1.1f,
                                     containerColor = Color.White.copy(alpha = 0.08f),
@@ -219,6 +232,7 @@ fun SearchOverlay(
                             onLongClick = { onOpenActions(app) },
                             onReorderMove = {},
                             onReorderDone = {},
+                            handleMenuKeyAsLongClick = true,
                         )
                     }
                 }

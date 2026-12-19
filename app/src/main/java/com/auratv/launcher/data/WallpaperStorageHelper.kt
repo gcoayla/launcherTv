@@ -18,10 +18,7 @@ object WallpaperStorageHelper {
             ?: "/sdcard/Android/data/${context.packageName}/files/wallpapers"
 
     suspend fun scanLocalWallpapers(context: Context): List<LocalWallpaperItem> = withContext(Dispatchers.IO) {
-        val dirs = buildList {
-            wallpapersDirectory(context)?.let { add(it) }
-            add(File("/sdcard/AuraTV/wallpapers"))
-        }
+        val dirs = listOfNotNull(wallpapersDirectory(context))
         val found = LinkedHashMap<String, LocalWallpaperItem>()
         for (dir in dirs) {
             val files = runCatching { dir.listFiles() }.getOrNull().orEmpty()
@@ -45,6 +42,7 @@ object WallpaperStorageHelper {
 
 object BackupStorageHelper {
     private const val BACKUP_FILENAME = "aura_tv_backup.json"
+    internal const val MAX_BACKUP_BYTES = 2L * 1024L * 1024L
 
     fun primaryBackupFile(context: Context): File {
         val externalDir = runCatching {
@@ -63,20 +61,38 @@ object BackupStorageHelper {
 
     fun writeBackup(context: Context, jsonText: String): File {
         val target = primaryBackupFile(context)
-        target.parentFile?.mkdirs()
-        target.writeText(jsonText)
+        val parent = target.parentFile
+        parent?.mkdirs()
+        val tmpFile = File(parent ?: context.filesDir, "$BACKUP_FILENAME.tmp")
+        try {
+            tmpFile.writeText(jsonText, Charsets.UTF_8)
+            if (target.exists() && !tmpFile.renameTo(target)) {
+                // Fallback when renameTo across existing file fails on some FUSE/FAT mounts
+                target.writeText(jsonText, Charsets.UTF_8)
+                tmpFile.delete()
+            } else if (!target.exists() && !tmpFile.renameTo(target)) {
+                target.writeText(jsonText, Charsets.UTF_8)
+                tmpFile.delete()
+            }
+        } finally {
+            if (tmpFile.exists()) {
+                runCatching { tmpFile.delete() }
+            }
+        }
         return target
     }
 
     fun readBackupOrNull(context: Context): String? {
         val primary = primaryBackupFile(context)
-        if (primary.exists() && primary.canRead()) {
-            return runCatching { primary.readText() }.getOrNull()
-        }
+        readBoundedText(primary, MAX_BACKUP_BYTES)?.let { return it }
         val legacy = legacyBackupFile(context)
-        if (legacy.exists() && legacy.canRead()) {
-            return runCatching { legacy.readText() }.getOrNull()
-        }
-        return null
+        return readBoundedText(legacy, MAX_BACKUP_BYTES)
+    }
+
+    internal fun readBoundedText(file: File, maxBytes: Long): String? {
+        if (!file.exists() || !file.isFile || !file.canRead()) return null
+        val size = runCatching { file.length() }.getOrDefault(-1L)
+        if (size <= 0L || size > maxBytes) return null
+        return runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
     }
 }

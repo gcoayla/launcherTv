@@ -93,6 +93,7 @@ fun AppCard(
     focusRequester: FocusRequester? = null,
     focusRestoreToken: Int = 0,
     isRestoreTarget: Boolean = false,
+    handleMenuKeyAsLongClick: Boolean = false,
 ) {
     var isFocused by remember { mutableStateOf(false) }
     var downTimestamp by remember { mutableLongStateOf(0L) }
@@ -194,6 +195,10 @@ fun AppCard(
                     val focusedNow = state.isFocused || state.hasFocus
                     val newlyFocused = focusedNow && !isFocused
                     isFocused = focusedNow
+                    if (!focusedNow) {
+                        downTimestamp = 0L
+                        longPressFired = false
+                    }
                     if (newlyFocused && interactionEnabled) {
                         if (focusSoundEnabled) {
                             hostView.playSoundEffect(SoundEffectConstants.CLICK)
@@ -202,6 +207,7 @@ fun AppCard(
                     }
                 }
                 .onPreviewKeyEvent { event ->
+                    if (!interactionEnabled) return@onPreviewKeyEvent false
                     val native = event.nativeKeyEvent
                     val keyCode = native.keyCode
 
@@ -221,9 +227,16 @@ fun AppCard(
                             KeyEvent.KEYCODE_BUTTON_A,
                             KeyEvent.KEYCODE_BACK,
                             KeyEvent.KEYCODE_ESCAPE -> {
-                                if (event.type == KeyEventType.KeyUp) onReorderDone()
+                                if (event.type == KeyEventType.KeyUp && !native.isCanceled) onReorderDone()
                                 return@onPreviewKeyEvent true
                             }
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+
+                    if (handleMenuKeyAsLongClick && keyCode == KeyEvent.KEYCODE_MENU) {
+                        if (event.type == KeyEventType.KeyUp && !native.isCanceled) {
+                            onLongClick()
                         }
                         return@onPreviewKeyEvent true
                     }
@@ -239,7 +252,7 @@ fun AppCard(
                                 if (native.repeatCount == 0) {
                                     downTimestamp = System.currentTimeMillis()
                                     longPressFired = false
-                                } else if (!longPressFired && (System.currentTimeMillis() - downTimestamp >= 460L || native.repeatCount >= 5)) {
+                                } else if (downTimestamp > 0L && !longPressFired && (System.currentTimeMillis() - downTimestamp >= 460L || native.repeatCount >= 5)) {
                                     longPressFired = true
                                     onLongClick()
                                     return@onPreviewKeyEvent true
@@ -247,11 +260,12 @@ fun AppCard(
                                 return@onPreviewKeyEvent true
                             }
                             KeyEventType.KeyUp -> {
-                                val heldMs = if (downTimestamp > 0L) System.currentTimeMillis() - downTimestamp else 0L
+                                val hadDown = downTimestamp > 0L
+                                val heldMs = if (hadDown) System.currentTimeMillis() - downTimestamp else 0L
                                 val fired = longPressFired
                                 downTimestamp = 0L
                                 longPressFired = false
-                                if (!fired) {
+                                if (hadDown && !fired && !native.isCanceled) {
                                     if (heldMs >= 460L) onLongClick() else onClick()
                                 }
                                 return@onPreviewKeyEvent true

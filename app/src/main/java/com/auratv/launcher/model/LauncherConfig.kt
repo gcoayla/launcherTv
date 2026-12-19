@@ -52,6 +52,15 @@ object BuiltInCategories {
         UTILITIES,
     )
 
+    val builtInIds: Set<String> = defaultCategoryOrder.toSet()
+
+    val reservedRowIds: Set<String> = setOf(
+        FAVORITES,
+        RECENT,
+        "watch_next_shelf",
+        "empty_state",
+    )
+
     fun defaultTitle(id: String): String = when (id) {
         FAVORITES -> "Favorites"
         RECENT -> "Continue & Recent"
@@ -122,13 +131,25 @@ data class LauncherConfig(
         val builtIns = BuiltInCategories.defaultCategoryOrder.map {
             CustomCategory(it, BuiltInCategories.defaultTitle(it))
         }
-        val byId = (builtIns + customCategories).associateBy { it.id }
+        val safeCustom = customCategories
+            .filter { cat ->
+                cat.id.isNotBlank() &&
+                    cat.id !in BuiltInCategories.reservedRowIds &&
+                    cat.id !in BuiltInCategories.builtInIds
+            }
+            .distinctBy { it.id }
+        val combined = builtIns + safeCustom
+        val byId = combined.associateBy { it.id }
+        val seen = HashSet<String>(combined.size)
         val ordered = mutableListOf<CustomCategory>()
         for (id in categoryOrder) {
-            byId[id]?.let { ordered.add(it) }
+            val cat = byId[id] ?: continue
+            if (seen.add(cat.id)) {
+                ordered.add(cat)
+            }
         }
-        for (cat in builtIns + customCategories) {
-            if (ordered.none { it.id == cat.id }) {
+        for (cat in combined) {
+            if (seen.add(cat.id)) {
                 ordered.add(cat)
             }
         }

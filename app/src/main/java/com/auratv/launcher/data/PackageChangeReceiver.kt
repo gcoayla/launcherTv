@@ -11,6 +11,12 @@ class PackageChangeReceiver(
 
     override fun onReceive(context: Context?, intent: Intent?) {
         val action = intent?.action ?: return
+        if (action == Intent.ACTION_PACKAGE_REMOVED &&
+            intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+        ) {
+            // App update in progress; wait for ACTION_PACKAGE_ADDED / ACTION_PACKAGE_REPLACED
+            return
+        }
         if (action == Intent.ACTION_PACKAGE_ADDED ||
             action == Intent.ACTION_PACKAGE_REMOVED ||
             action == Intent.ACTION_PACKAGE_REPLACED ||

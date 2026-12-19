@@ -2,11 +2,14 @@ package com.auratv.launcher.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.auratv.launcher.model.BuiltInCategories
+import com.auratv.launcher.model.CustomCategory
 import com.auratv.launcher.model.LauncherConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -15,7 +18,10 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.IOException
 
-private val Context.auraDataStore: DataStore<Preferences> by preferencesDataStore(name = "aura_tv_config")
+private val Context.auraDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "aura_tv_config",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 object LauncherConfigCodec {
     val json = Json {
@@ -23,6 +29,7 @@ object LauncherConfigCodec {
         encodeDefaults = true
         prettyPrint = true
         isLenient = true
+        coerceInputValues = true
     }
 
     fun encode(config: LauncherConfig): String = json.encodeToString(config)
@@ -37,6 +44,28 @@ object LauncherConfigCodec {
 
     fun sanitize(config: LauncherConfig): LauncherConfig {
         val validThemeIds = com.auratv.launcher.model.WallpaperThemes.all.map { it.id }.toSet()
+        val cleanCustomCategories = config.customCategories
+            .map { cat ->
+                CustomCategory(
+                    id = cat.id.trim().take(64),
+                    title = cat.title.trim().take(36),
+                )
+            }
+            .filter { cat ->
+                cat.id.isNotBlank() &&
+                    cat.title.isNotBlank() &&
+                    cat.id !in BuiltInCategories.reservedRowIds &&
+                    cat.id !in BuiltInCategories.builtInIds
+            }
+            .distinctBy { it.id }
+
+        val validCategoryIds = (BuiltInCategories.defaultCategoryOrder + cleanCustomCategories.map { it.id }).toSet()
+        val cleanCategoryOrder = config.categoryOrder
+            .map { it.trim() }
+            .filter { it in validCategoryIds }
+            .distinct()
+            .ifEmpty { BuiltInCategories.defaultCategoryOrder }
+
         return config.copy(
             themeId = config.themeId.takeIf { it in validThemeIds }
                 ?: com.auratv.launcher.model.WallpaperThemes.MIDNIGHT_AURORA.id,
@@ -46,24 +75,50 @@ object LauncherConfigCodec {
                 ?: com.auratv.launcher.model.WallpaperThemes.CINEMA_AMBER.id,
             nightThemeId = config.nightThemeId.takeIf { it in validThemeIds }
                 ?: com.auratv.launcher.model.WallpaperThemes.CARBON_OLED.id,
-            wallpaperDimAlpha = config.wallpaperDimAlpha.coerceIn(0.05f, 0.88f),
+            customWallpaperUrl = sanitizeMediaReference(config.customWallpaperUrl),
+            wallpaperDimAlpha = config.wallpaperDimAlpha.takeIf { it.isFinite() }?.coerceIn(0.05f, 0.88f) ?: 0.38f,
             cardCornerRadiusDp = config.cardCornerRadiusDp.coerceIn(4, 28),
             greetingText = config.greetingText.take(40).ifBlank { "Aura TV" },
-            pinnedPackages = config.pinnedPackages.distinct(),
-            recentLaunches = config.recentLaunches.distinct().take(12),
+            pinnedPackages = config.pinnedPackages.filter { it.isNotBlank() }.distinct(),
+            hiddenPackages = config.hiddenPackages.filter { it.isNotBlank() }.toSet(),
+            recentLaunches = config.recentLaunches.filter { it.isNotBlank() }.distinct().take(12),
+            customCategories = cleanCustomCategories,
+            categoryOrder = cleanCategoryOrder,
+            hiddenCategories = config.hiddenCategories.filter { it in validCategoryIds }.toSet(),
+            appCategoryOverrides = config.appCategoryOverrides
+                .filterKeys { it.isNotBlank() }
+                .filterValues { it in validCategoryIds },
+            perCategoryAppOrder = config.perCategoryAppOrder
+                .filterKeys { it in validCategoryIds }
+                .mapValues { (_, list) -> list.filter { it.isNotBlank() }.distinct() },
             customAppNames = config.customAppNames
                 .mapValues { it.value.trim().take(36) }
                 .filterValues { it.isNotBlank() },
             customAppBanners = config.customAppBanners
-                .mapValues { it.value.trim() }
+                .mapValues { sanitizeMediaReference(it.value) }
                 .filterValues { it.isNotBlank() },
             customAppIcons = config.customAppIcons
-                .mapValues { it.value.trim() }
+                .mapValues { sanitizeMediaReference(it.value) }
                 .filterValues { it.isNotBlank() },
             remoteShortcuts = config.remoteShortcuts
                 .mapValues { it.value.trim() }
                 .filterValues { it.isNotBlank() },
         )
+    }
+
+    internal fun sanitizeMediaReference(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.contains("..") || trimmed.contains('\u0000')) return ""
+        val lower = trimmed.lowercase()
+        val allowed = lower.startsWith("preset:") ||
+            lower.startsWith("glyph:") ||
+            lower.startsWith("https://") ||
+            lower.startsWith("http://") ||
+            lower.startsWith("file://") ||
+            lower.startsWith("content://") ||
+            trimmed.startsWith("/")
+        return if (allowed) trimmed else ""
     }
 }
 
@@ -71,36 +126,41 @@ class ConfigRepository(private val context: Context) {
     private val configKey = stringPreferencesKey("launcher_config_json")
 
     val configFlow: Flow<LauncherConfig> = context.auraDataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                emit(emptyPreferences())
-            }
+        .catch {
+            emit(emptyPreferences())
         }
         .map { prefs ->
             val raw = prefs[configKey] ?: return@map LauncherConfig()
             LauncherConfigCodec.decodeOrNull(raw) ?: LauncherConfig()
         }
 
-    suspend fun update(transform: (LauncherConfig) -> LauncherConfig) {
-        context.auraDataStore.edit { prefs ->
-            val current = prefs[configKey]?.let { LauncherConfigCodec.decodeOrNull(it) } ?: LauncherConfig()
-            val updated = LauncherConfigCodec.sanitize(transform(current))
-            prefs[configKey] = LauncherConfigCodec.encode(updated)
-        }
+    suspend fun update(transform: (LauncherConfig) -> LauncherConfig): Boolean {
+        return runCatching {
+            context.auraDataStore.edit { prefs ->
+                val current = prefs[configKey]?.let { LauncherConfigCodec.decodeOrNull(it) } ?: LauncherConfig()
+                val updated = LauncherConfigCodec.sanitize(transform(current))
+                prefs[configKey] = LauncherConfigCodec.encode(updated)
+            }
+            true
+        }.getOrDefault(false)
     }
 
-    suspend fun replace(config: LauncherConfig) {
+    suspend fun replace(config: LauncherConfig): Boolean {
         val sanitized = LauncherConfigCodec.sanitize(config)
-        context.auraDataStore.edit { prefs ->
-            prefs[configKey] = LauncherConfigCodec.encode(sanitized)
-        }
+        return runCatching {
+            context.auraDataStore.edit { prefs ->
+                prefs[configKey] = LauncherConfigCodec.encode(sanitized)
+            }
+            true
+        }.getOrDefault(false)
     }
 
-    suspend fun resetToDefaults() {
-        context.auraDataStore.edit { prefs ->
-            prefs[configKey] = LauncherConfigCodec.encode(LauncherConfig())
-        }
+    suspend fun resetToDefaults(): Boolean {
+        return runCatching {
+            context.auraDataStore.edit { prefs ->
+                prefs[configKey] = LauncherConfigCodec.encode(LauncherConfig())
+            }
+            true
+        }.getOrDefault(false)
     }
 }

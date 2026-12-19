@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -82,15 +83,17 @@ class WeatherRepository {
             val endpoint = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=6&language=en&format=json"
             val body = httpGet(endpoint) ?: return@runCatching emptyList()
             val parsed = json.decodeFromString<OpenMeteoGeocodingResponse>(body)
-            parsed.results.orEmpty().map {
-                GeocodingCity(
-                    name = it.name,
-                    country = it.country,
-                    admin1 = it.admin1,
-                    latitude = it.latitude,
-                    longitude = it.longitude,
-                )
-            }
+            parsed.results.orEmpty()
+                .map {
+                    GeocodingCity(
+                        name = it.name,
+                        country = it.country,
+                        admin1 = it.admin1,
+                        latitude = it.latitude,
+                        longitude = it.longitude,
+                    )
+                }
+                .distinctBy { "${it.name.lowercase()}|${it.admin1.orEmpty().lowercase()}|${it.country.lowercase()}" }
         }.getOrDefault(emptyList())
     }
 
@@ -100,14 +103,31 @@ class WeatherRepository {
             connection.requestMethod = "GET"
             connection.connectTimeout = 4000
             connection.readTimeout = 5000
-            connection.setRequestProperty("User-Agent", "AuraTvLauncher/1.0")
+            connection.setRequestProperty("User-Agent", "AuraTvLauncher/1.2")
             if (connection.responseCode in 200..299) {
-                connection.inputStream.bufferedReader().use { it.readText() }
+                val maxBytes = MAX_RESPONSE_BYTES
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(4096)
+                var total = 0
+                connection.inputStream.use { stream ->
+                    while (true) {
+                        val read = stream.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxBytes) return null
+                        out.write(buf, 0, read)
+                    }
+                }
+                out.toString(Charsets.UTF_8.name())
             } else {
                 null
             }
         } finally {
             connection.disconnect()
         }
+    }
+
+    companion object {
+        private const val MAX_RESPONSE_BYTES = 256 * 1024
     }
 }

@@ -1,8 +1,10 @@
 package com.auratv.launcher.ui
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -47,14 +49,18 @@ import com.auratv.launcher.safety.CrashRecoveryStore
 import com.auratv.launcher.safety.NetworkStatus
 import com.auratv.launcher.safety.SafeIntents
 import com.auratv.launcher.safety.SleepPowerResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 enum class ActiveOverlay {
@@ -99,6 +105,7 @@ data class LauncherUiState(
     val weather: WeatherSnapshot? = null,
     val citySearchResults: List<GeocodingCity> = emptyList(),
     val isSearchingCities: Boolean = false,
+    val hasSearchedCities: Boolean = false,
     val tvInputs: List<TvInputItem> = emptyList(),
     val networkStatus: NetworkStatus = NetworkStatus(true, "Online"),
     val isDefaultHome: Boolean = false,
@@ -129,8 +136,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _activeOverlay = MutableStateFlow(ActiveOverlay.NONE)
     private var previousOverlay: ActiveOverlay = ActiveOverlay.NONE
     private val _weather = MutableStateFlow<WeatherSnapshot?>(null)
-    private val _citySearchResults = MutableStateFlow<List<GeocodingCity>>(emptyList())
-    private val _isSearchingCities = MutableStateFlow(false)
+    private val _citySearch = MutableStateFlow(CitySearchState())
     private val _tvInputs = MutableStateFlow<List<TvInputItem>>(emptyList())
     private val _watchNextFeed = MutableStateFlow(WatchNextFeed())
     private val _deviceVitals = MutableStateFlow(DeviceVitals())
@@ -146,13 +152,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var foregroundPollingJob: Job? = null
     private var wallpaperRotationJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var refreshAppsJob: Job? = null
+    private var searchCitiesJob: Job? = null
+    private var toastJob: Job? = null
     private var isForegroundActive = false
+    private var needsArtworkReloadOnForeground = false
+    private var lastExitBackElapsedMs = 0L
 
     private val wallpapersFolderHint: String = WallpaperStorageHelper.wallpapersHintPath(appContext)
     private val backupFilePath: String = BackupStorageHelper.backupDisplayPath(appContext)
 
     private val packageReceiver = PackageChangeReceiver {
-        refreshApps()
+        refreshApps(debounceMs = 220L)
     }
     private var receiverRegistered = false
 
@@ -184,13 +195,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             OverlaySlice(dialog, appearance, reorder, overlay, weather)
         },
         combine(
-            _citySearchResults,
-            _isSearchingCities,
+            _citySearch,
             _tvInputs,
             _watchNextFeed,
             NowPlayingBridge.state,
-        ) { cities, searching, inputs, watchNext, nowPlaying ->
-            MediaSlice(cities, searching, inputs, watchNext, nowPlaying)
+        ) { citySearch, inputs, watchNext, nowPlaying ->
+            MediaSlice(citySearch, inputs, watchNext, nowPlaying)
         },
         combine(
             _deviceVitals,
@@ -254,15 +264,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             reorderState = overlay.reorder,
             activeOverlay = overlay.overlay,
             weather = overlay.weather,
-            citySearchResults = media.cities,
-            isSearchingCities = media.searching,
+            citySearchResults = media.citySearch.results,
+            isSearchingCities = media.citySearch.isSearching,
+            hasSearchedCities = media.citySearch.hasSearched,
             tvInputs = media.inputs,
             networkStatus = sys.net,
             isDefaultHome = sys.flags.isDefaultHome,
             isAccessibilityEnabled = sys.flags.isAccessibilityEnabled,
             isNotificationAccessEnabled = sys.flags.isNotificationAccessEnabled,
             safeRecoveryMode = sys.flags.safeRecoveryMode,
-            safeRecoveryError = CrashRecoveryStore.lastErrorSummary(appContext),
+            safeRecoveryError = sys.flags.safeRecoveryError,
             toastMessage = sys.toast,
         )
     }.stateIn(
@@ -295,7 +306,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (active) {
             _currentHour.value = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             refreshSystemStatus(includeHeavyQueries = false)
-            if (_allApps.value.isEmpty()) {
+            if (_allApps.value.isEmpty() || needsArtworkReloadOnForeground) {
+                needsArtworkReloadOnForeground = false
                 refreshApps()
             }
             startForegroundPolling()
@@ -308,13 +320,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun onTrimMemory(level: Int) {
+        if (!isForegroundActive && level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            appRepository.clearArtworkCache()
+            needsArtworkReloadOnForeground = true
+        }
+    }
+
     fun getArtwork(packageName: String): AppArtwork? = appRepository.getArtwork(packageName)
 
-    fun refreshApps() {
-        viewModelScope.launch {
+    fun refreshApps(debounceMs: Long = 0L) {
+        refreshAppsJob?.cancel()
+        refreshAppsJob = viewModelScope.launch {
+            if (debounceMs > 0L) {
+                delay(debounceMs)
+            }
             val loaded = appRepository.loadInstalledApps()
             _allApps.value = loaded
             _isLoading.value = false
+
+            // Reconcile any open app-scoped modal/reorder state if the app was uninstalled
+            val installedPkgs = loaded.mapTo(HashSet(loaded.size)) { it.packageName }
+            _actionDialog.value?.let { (app, _) ->
+                if (app.packageName !in installedPkgs) _actionDialog.value = null
+            }
+            _appearanceDialogApp.value?.let { app ->
+                if (app.packageName !in installedPkgs) _appearanceDialogApp.value = null
+            }
+            _reorderState.value?.let { reorder ->
+                if (reorder.packageName !in installedPkgs) _reorderState.value = null
+            }
+
             refreshWatchNext(loaded)
         }
     }
@@ -362,7 +398,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onAppFocused(app: AppItem, rowId: String?) {
         val current = _focusedTarget.value
-        val nextRowId = rowId ?: current?.rowId
+        val nextRowId = if (configFlow.value.layoutMode == LayoutMode.CINEMATIC) {
+            rowId ?: current?.rowId
+        } else {
+            null
+        }
         if (current?.app?.packageName == app.packageName && current.rowId == nextRowId) return
         _focusedTarget.value = FocusedTarget(app = app, rowId = nextRowId)
     }
@@ -512,6 +552,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun startSleepTimerSeconds(totalSeconds: Int, totalMinutes: Int) {
         sleepTimerJob?.cancel()
         val action = configFlow.value.sleepTimerAction
+        val deadlineElapsedMs = SystemClock.elapsedRealtime() + totalSeconds * 1_000L
         _sleepTimer.value = SleepTimerState(
             isActive = true,
             remainingSeconds = totalSeconds,
@@ -520,12 +561,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
         sleepTimerJob = viewModelScope.launch {
             var remaining = totalSeconds
+            var warnedOneMinute = totalSeconds <= 60
             while (remaining > 0) {
                 val stepSeconds = if (remaining <= 65) 1 else minOf(15, remaining - 60)
                 delay(stepSeconds * 1_000L)
-                remaining = (remaining - stepSeconds).coerceAtLeast(0)
+                val millisLeft = (deadlineElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                remaining = ((millisLeft + 999L) / 1_000L).toInt()
                 val latestAction = configFlow.value.sleepTimerAction
-                if (remaining == 60) {
+                if (!warnedOneMinute && remaining in 1..60) {
+                    warnedOneMinute = true
                     showToast("Sleep timer: 1 min left (${latestAction.displayName})")
                 }
                 _sleepTimer.value = SleepTimerState(
@@ -593,15 +637,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val button = RemoteShortcutButton.fromKeyCode(keyCode) ?: return false
         val state = uiState.value
 
-        // Never hijack Menu when inside an overlay or app dialog
+        // Never hijack Menu when inside an overlay, app dialog, or reorder mode
         if (button == RemoteShortcutButton.MENU &&
-            (state.activeOverlay != ActiveOverlay.NONE || state.actionDialogApp != null || state.appearanceDialogApp != null)
+            (state.activeOverlay != ActiveOverlay.NONE ||
+                state.actionDialogApp != null ||
+                state.appearanceDialogApp != null ||
+                state.reorderState != null)
         ) {
             return false
         }
 
-        // Ignore Channel/Color shortcuts when typing inside Search or App Appearance editor
-        if (state.activeOverlay == ActiveOverlay.SEARCH || state.appearanceDialogApp != null) {
+        // Never hijack shortcut buttons while inside Customize (which may have sub-dialogs open),
+        // Search, App Actions, App Appearance editor, or Reorder Mode
+        if (state.activeOverlay == ActiveOverlay.SEARCH ||
+            state.activeOverlay == ActiveOverlay.CUSTOMIZE ||
+            state.actionDialogApp != null ||
+            state.appearanceDialogApp != null ||
+            state.reorderState != null
+        ) {
             return false
         }
 
@@ -624,7 +677,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             RemoteShortcutTokens.APP_OPTIONS -> {
                 val target = state.focusedApp
                 if (target != null && state.activeOverlay == ActiveOverlay.NONE) {
-                    openAppActions(target, state.focusedRowId)
+                    val effectiveRowId = if (state.config.layoutMode == LayoutMode.CINEMATIC) state.focusedRowId else null
+                    openAppActions(target, effectiveRowId)
                 } else {
                     setOverlay(ActiveOverlay.CUSTOMIZE)
                 }
@@ -778,7 +832,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openAppActions(app: AppItem, rowId: String?) {
         _reorderState.value = null
         _appearanceDialogApp.value = null
-        _actionDialog.value = app to rowId
+        val effectiveRowId = if (configFlow.value.layoutMode == LayoutMode.CINEMATIC) rowId else null
+        _actionDialog.value = app to effectiveRowId
     }
 
     fun dismissAppActions() {
@@ -845,6 +900,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun startReorderMode(rowId: String, packageName: String) {
+        if (configFlow.value.layoutMode != LayoutMode.CINEMATIC) return
         _actionDialog.value = null
         _reorderState.value = ReorderState(rowId = rowId, packageName = packageName)
         showToast("Use Left / Right to reorder • Press OK or Back when done")
@@ -856,19 +912,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun moveReorderingApp(delta: Int) {
         val active = _reorderState.value ?: return
-        val state = uiState.value
-        val row = state.rows.firstOrNull { it.id == active.rowId } ?: return
-        val currentOrder = row.apps.map { it.packageName }
-        val updatedOrder = LauncherRowsBuilder.movePackageInOrder(currentOrder, active.packageName, delta)
-        if (updatedOrder == currentOrder) return
+        if (delta == 0) return
 
         viewModelScope.launch {
             configRepository.update { current ->
+                val currentRows = LauncherRowsBuilder.buildRows(_allApps.value, current, appContext.packageName)
+                val row = currentRows.firstOrNull { it.id == active.rowId } ?: return@update current
+                val visibleOrder = row.apps.map { it.packageName }
                 if (active.rowId == BuiltInCategories.FAVORITES) {
-                    current.copy(pinnedPackages = updatedOrder)
+                    val merged = LauncherRowsBuilder.reorderVisibleWithinFull(
+                        fullOrder = current.pinnedPackages,
+                        visibleOrder = visibleOrder,
+                        packageName = active.packageName,
+                        delta = delta,
+                    )
+                    current.copy(pinnedPackages = merged)
                 } else {
+                    val existing = current.perCategoryAppOrder[active.rowId].orEmpty()
+                    val fullBase = (existing + visibleOrder).distinct()
+                    val merged = LauncherRowsBuilder.reorderVisibleWithinFull(
+                        fullOrder = fullBase,
+                        visibleOrder = visibleOrder,
+                        packageName = active.packageName,
+                        delta = delta,
+                    )
                     val map = current.perCategoryAppOrder.toMutableMap()
-                    map[active.rowId] = updatedOrder
+                    map[active.rowId] = merged
                     current.copy(perCategoryAppOrder = map)
                 }
             }
@@ -992,6 +1061,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setOledCalmMode(enabled: Boolean) = updateConfig { it.copy(oledCalmMode = enabled) }
 
     fun selectWeatherCity(city: GeocodingCity) {
+        searchCitiesJob?.cancel()
         viewModelScope.launch {
             configRepository.update {
                 it.copy(
@@ -1001,32 +1071,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     weatherLongitude = city.longitude,
                 )
             }
-            _citySearchResults.value = emptyList()
+            _citySearch.value = CitySearchState()
             showToast("Weather set to ${city.name}")
         }
     }
 
     fun clearWeatherCity() {
+        searchCitiesJob?.cancel()
         _weather.value = null
-        _citySearchResults.value = emptyList()
+        _citySearch.value = CitySearchState()
         updateConfig { it.copy(weatherCity = "", weatherLatitude = null, weatherLongitude = null) }
     }
 
     fun searchCities(query: String) {
         val clean = query.trim()
+        searchCitiesJob?.cancel()
         if (clean.length < 2) {
-            _citySearchResults.value = emptyList()
+            _citySearch.value = CitySearchState()
             return
         }
-        viewModelScope.launch {
-            _isSearchingCities.value = true
-            _citySearchResults.value = weatherRepository.searchCities(clean)
-            _isSearchingCities.value = false
+        searchCitiesJob = viewModelScope.launch {
+            _citySearch.value = CitySearchState(results = emptyList(), isSearching = true, hasSearched = false)
+            val results = weatherRepository.searchCities(clean)
+            _citySearch.value = CitySearchState(results = results, isSearching = false, hasSearched = true)
         }
     }
 
     fun clearCitySearchResults() {
-        _citySearchResults.value = emptyList()
+        searchCitiesJob?.cancel()
+        _citySearch.value = CitySearchState()
     }
 
     fun toggleCategoryHidden(categoryId: String) {
@@ -1049,19 +1122,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun addCustomCategory(title: String) {
-        val clean = title.trim()
+        val clean = title.trim().take(36)
         if (clean.isEmpty()) return
-        val id = "custom_${clean.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"
         viewModelScope.launch {
             var added = false
             configRepository.update { current ->
-                if (current.allCategories().any { it.id == id }) {
+                val existingCats = current.allCategories()
+                if (existingCats.any { it.title.equals(clean, ignoreCase = true) }) {
                     current
                 } else {
+                    val id = LauncherRowsBuilder.uniqueCustomCategoryId(
+                        title = clean,
+                        existingIds = existingCats.mapTo(HashSet()) { it.id },
+                    )
                     added = true
                     current.copy(
                         customCategories = current.customCategories + CustomCategory(id, clean),
-                        categoryOrder = current.allCategories().map { it.id } + id,
+                        categoryOrder = existingCats.map { it.id } + id,
                     )
                 }
             }
@@ -1085,9 +1162,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun exportBackupToAppFiles() {
         viewModelScope.launch {
-            val res = runCatching {
-                val jsonText = LauncherConfigCodec.encode(uiState.value.config)
-                BackupStorageHelper.writeBackup(appContext, jsonText)
+            val snapshot = uiState.value.config
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val jsonText = LauncherConfigCodec.encode(snapshot)
+                    BackupStorageHelper.writeBackup(appContext, jsonText)
+                }
             }
             if (res.isSuccess) {
                 val file = res.getOrNull()
@@ -1100,15 +1180,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun restoreBackupFromAppFiles() {
         viewModelScope.launch {
-            val raw = BackupStorageHelper.readBackupOrNull(appContext)
+            val raw = withContext(Dispatchers.IO) {
+                BackupStorageHelper.readBackupOrNull(appContext)
+            }
             if (raw == null) {
                 showToast("No saved backup found yet")
                 return@launch
             }
             val parsed = LauncherConfigCodec.decodeOrNull(raw)
             if (parsed != null) {
-                configRepository.replace(parsed)
-                showToast("Backup restored")
+                val saved = configRepository.replace(parsed)
+                showToast(if (saved) "Backup restored" else "Could not save restored backup")
             } else {
                 showToast("Backup file could not be parsed")
             }
@@ -1117,10 +1199,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun resetPreferencesToSafeDefaults() {
         viewModelScope.launch {
-            configRepository.resetToDefaults()
+            val resetOk = configRepository.resetToDefaults()
             CrashRecoveryStore.markHealthySession(appContext)
             refreshSystemStatus(includeHeavyQueries = true)
-            showToast("Launcher preferences reset to safe defaults")
+            showToast(
+                if (resetOk) "Launcher preferences reset to safe defaults"
+                else "Storage unavailable — cleared recovery state"
+            )
         }
     }
 
@@ -1153,15 +1238,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val state = uiState.value
         val firstRow = state.rows.firstOrNull()
         val firstApp = firstRow?.apps?.firstOrNull() ?: state.visibleApps.firstOrNull()
+        val alreadyAtTop = firstApp == null ||
+            (state.focusedApp?.packageName == firstApp.packageName && state.focusedRowId == firstRow?.id)
+
+        if (!state.isDefaultHome && !state.isAccessibilityEnabled && alreadyAtTop) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastExitBackElapsedMs <= 2_500L) {
+                lastExitBackElapsedMs = 0L
+                return false
+            }
+            lastExitBackElapsedMs = now
+            if (firstApp != null) {
+                _focusedTarget.value = FocusedTarget(app = firstApp, rowId = firstRow?.id)
+            }
+            _returnHomeFocusToken.value += 1
+            showToast("Press Back again to exit Aura TV")
+            return true
+        }
+
+        lastExitBackElapsedMs = 0L
         if (firstApp != null) {
             _focusedTarget.value = FocusedTarget(app = firstApp, rowId = firstRow?.id)
-            _returnHomeFocusToken.value += 1
         }
+        _returnHomeFocusToken.value += 1
         return true
     }
 
     fun showToast(message: String) {
-        viewModelScope.launch {
+        toastJob?.cancel()
+        toastJob = viewModelScope.launch {
             _toastMessage.value = message
             delay(3200)
             if (_toastMessage.value == message) {
@@ -1181,29 +1286,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         isAccessibilityEnabled = SafeIntents.isAccessibilityHomeHandlerEnabled(appContext),
         isNotificationAccessEnabled = SafeIntents.isNotificationListenerEnabled(appContext),
         safeRecoveryMode = CrashRecoveryStore.isSafeRecoveryTriggered(appContext),
+        safeRecoveryError = CrashRecoveryStore.lastErrorSummary(appContext),
     )
 
     private fun observeWeatherConfig() {
         viewModelScope.launch {
-            var lastKey: String? = null
-            configFlow.collect { cfg ->
-                val lat = cfg.weatherLatitude
-                val lon = cfg.weatherLongitude
-                if (!cfg.showWeather || lat == null || lon == null || cfg.weatherCity.isBlank()) {
-                    _weather.value = null
-                    lastKey = null
-                } else {
-                    val key = "${cfg.weatherCity}:$lat:$lon"
-                    val stale = _weather.value?.let { System.currentTimeMillis() - it.fetchedAtMs > 20 * 60_000L } ?: true
-                    if (key != lastKey || stale) {
-                        lastKey = key
-                        val snapshot = weatherRepository.fetchWeather(cfg.weatherCity, lat, lon)
-                        if (snapshot != null) {
+            configFlow
+                .map { cfg ->
+                    WeatherConfigKey(
+                        showWeather = cfg.showWeather,
+                        city = cfg.weatherCity,
+                        lat = cfg.weatherLatitude,
+                        lon = cfg.weatherLongitude,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { key ->
+                    if (!key.showWeather || key.lat == null || key.lon == null || key.city.isBlank()) {
+                        _weather.value = null
+                    } else {
+                        // Clear stale weather immediately when switching cities
+                        if (_weather.value?.cityName != key.city) {
+                            _weather.value = null
+                        }
+                        val snapshot = weatherRepository.fetchWeather(key.city, key.lat, key.lon)
+                        val latest = configFlow.value
+                        val stillMatches = latest.showWeather &&
+                            latest.weatherCity == key.city &&
+                            latest.weatherLatitude == key.lat &&
+                            latest.weatherLongitude == key.lon
+                        if (snapshot != null && stillMatches) {
                             _weather.value = snapshot
                         }
                     }
                 }
-            }
         }
     }
 
@@ -1213,16 +1329,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             while (true) {
                 delay(30_000L)
                 _currentHour.value = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-                _networkStatus.value = SafeIntents.getNetworkStatus(appContext)
+                val net = SafeIntents.getNetworkStatus(appContext)
+                _networkStatus.value = net
                 _isAudioActive.value = deviceStatsRepository.isAudioActive()
                 NowPlayingBridge.refreshFromContext(appContext)
                 val cfg = configFlow.value
                 val lat = cfg.weatherLatitude
                 val lon = cfg.weatherLongitude
                 val stale = _weather.value?.let { System.currentTimeMillis() - it.fetchedAtMs > 25 * 60_000L } ?: true
-                if (cfg.showWeather && lat != null && lon != null && cfg.weatherCity.isNotBlank() && stale) {
-                    weatherRepository.fetchWeather(cfg.weatherCity, lat, lon)?.let {
-                        _weather.value = it
+                if (net.isConnected && cfg.showWeather && lat != null && lon != null && cfg.weatherCity.isNotBlank() && stale) {
+                    val snapshot = weatherRepository.fetchWeather(cfg.weatherCity, lat, lon)
+                    val latest = configFlow.value
+                    if (snapshot != null &&
+                        latest.showWeather &&
+                        latest.weatherCity == cfg.weatherCity &&
+                        latest.weatherLatitude == lat &&
+                        latest.weatherLongitude == lon
+                    ) {
+                        _weather.value = snapshot
                     }
                 }
             }
@@ -1268,6 +1392,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         foregroundPollingJob?.cancel()
         wallpaperRotationJob?.cancel()
         sleepTimerJob?.cancel()
+        refreshAppsJob?.cancel()
+        searchCitiesJob?.cancel()
+        toastJob?.cancel()
         if (receiverRegistered) {
             runCatching { appContext.unregisterReceiver(packageReceiver) }
             receiverRegistered = false
@@ -1279,11 +1406,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val rowId: String?,
     )
 
+    private data class CitySearchState(
+        val results: List<GeocodingCity> = emptyList(),
+        val isSearching: Boolean = false,
+        val hasSearched: Boolean = false,
+    )
+
+    private data class WeatherConfigKey(
+        val showWeather: Boolean,
+        val city: String,
+        val lat: Double?,
+        val lon: Double?,
+    )
+
     private data class SystemFlags(
         val isDefaultHome: Boolean,
         val isAccessibilityEnabled: Boolean,
         val isNotificationAccessEnabled: Boolean,
         val safeRecoveryMode: Boolean,
+        val safeRecoveryError: String?,
     )
 
     private data class BaseSlice(
@@ -1304,8 +1445,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     )
 
     private data class MediaSlice(
-        val cities: List<GeocodingCity>,
-        val searching: Boolean,
+        val citySearch: CitySearchState,
         val inputs: List<TvInputItem>,
         val watchNext: WatchNextFeed,
         val nowPlaying: NowPlayingState?,

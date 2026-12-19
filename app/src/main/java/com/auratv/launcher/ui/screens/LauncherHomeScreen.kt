@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.auratv.launcher.R
 import com.auratv.launcher.data.LauncherRowsBuilder
 import com.auratv.launcher.model.AppRowModel
+import com.auratv.launcher.model.CardStyle
 import com.auratv.launcher.model.LayoutMode
 import com.auratv.launcher.model.WallpaperThemes
 import com.auratv.launcher.ui.ActiveOverlay
@@ -104,15 +107,15 @@ fun LauncherHomeScreen(
     var prevLayoutMode by remember { mutableStateOf(state.config.layoutMode) }
     var hasAnyHomeFocus by remember { mutableStateOf(false) }
 
-    // Trigger programmatic focus ONLY on initial load, modal dismiss, or layout mode switch.
-    LaunchedEffect(state.isLoading, state.rows.isNotEmpty(), hasAnyModal, state.config.layoutMode) {
+    // Trigger programmatic focus ONLY on initial load, modal dismiss, recovery toggle, or layout mode switch.
+    LaunchedEffect(state.isLoading, state.rows.isNotEmpty(), hasAnyModal, state.config.layoutMode, state.safeRecoveryMode) {
         val modalJustClosed = prevHasModal && !hasAnyModal
         val layoutChanged = prevLayoutMode != state.config.layoutMode
         prevHasModal = hasAnyModal
         prevLayoutMode = state.config.layoutMode
 
         if (!state.isLoading && !hasAnyModal && state.reorderState == null) {
-            if ((!didInitialFocus && state.visibleApps.isNotEmpty()) || modalJustClosed || layoutChanged) {
+            if (!didInitialFocus || modalJustClosed || layoutChanged || state.safeRecoveryMode) {
                 didInitialFocus = true
                 delay(40L)
                 focusRestoreToken += 1
@@ -130,12 +133,16 @@ fun LauncherHomeScreen(
 
     // Self-healing focus watchdog: if Home is active (no modal/overlay) and nothing inside Home
     // holds focus (e.g. after returning from an external app like Spotify or when the Now Playing
-    // bar hides while focused), recover focus cleanly onto the active app tile.
-    LaunchedEffect(hasAnyHomeFocus, hasAnyModal, state.isLoading, state.visibleApps.isNotEmpty(), state.reorderState) {
-        if (!hasAnyHomeFocus && !hasAnyModal && !state.isLoading && state.visibleApps.isNotEmpty() && state.reorderState == null) {
+    // bar hides while focused, or on an empty Home state), recover focus cleanly.
+    LaunchedEffect(hasAnyHomeFocus, hasAnyModal, state.isLoading, state.reorderState, state.safeRecoveryMode) {
+        if (!hasAnyHomeFocus && !hasAnyModal && !state.isLoading && state.reorderState == null) {
             delay(180L)
             if (!hasAnyHomeFocus && !hasAnyModal) {
-                focusRestoreToken += 1
+                if (state.safeRecoveryMode) {
+                    runCatching { firstContentFocus.requestFocus() }
+                } else {
+                    focusRestoreToken += 1
+                }
             }
         }
     }
@@ -190,15 +197,28 @@ fun LauncherHomeScreen(
                     )
 
                     if (state.safeRecoveryMode) {
+                        LaunchedEffect(focusRestoreToken, state.safeRecoveryMode) {
+                            if (state.safeRecoveryMode && !hasAnyModal) {
+                                runCatching { firstContentFocus.requestFocus() }
+                            }
+                        }
                         SafeRecoveryBanner(
                             lastError = state.safeRecoveryError,
                             onOpenSystemSettings = { viewModel.openSystemSettings() },
                             onResetPreferences = { viewModel.resetPreferencesToSafeDefaults() },
                             onDismiss = { viewModel.dismissSafeRecoveryBanner() },
+                            primaryActionFocusRequester = firstContentFocus,
                         )
-                    }
-
-                    if (state.isLoading) {
+                        // Isolate custom shelves while in Safe Recovery Mode so a faulty configuration
+                        // can never crash frame 1 before the user clicks Reset Layout or System Settings.
+                        EmptyStateCard(
+                            accentColor = accentColor,
+                            onOpenCustomize = { viewModel.setOverlay(ActiveOverlay.CUSTOMIZE) },
+                            onOpenAllApps = { viewModel.setOverlay(ActiveOverlay.ALL_APPS) },
+                            titleOverride = "Safe Recovery Mode",
+                            subtitleOverride = "Custom shelves are paused after a rapid startup crash. Use Reset Layout above, open All Apps, or Dismiss to resume.",
+                        )
+                    } else if (state.isLoading) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -351,8 +371,10 @@ fun LauncherHomeScreen(
                         onLaunch = { viewModel.launchApp(dialogApp) },
                         onTogglePin = { viewModel.togglePin(dialogApp.packageName) },
                         onCustomizeAppearance = { viewModel.openAppAppearanceEditor(dialogApp) },
-                        onStartReorder = rowId?.let { id ->
-                            { viewModel.startReorderMode(id, dialogApp.packageName) }
+                        onStartReorder = if (state.config.layoutMode == LayoutMode.CINEMATIC && rowId != null) {
+                            { viewModel.startReorderMode(rowId, dialogApp.packageName) }
+                        } else {
+                            null
                         },
                         onAssignCategory = { catId -> viewModel.assignAppCategory(dialogApp.packageName, catId) },
                         onToggleHidden = {
@@ -468,6 +490,8 @@ private fun CinematicHomeContent(
             accentColor = accentColor,
             onOpenCustomize = { viewModel.setOverlay(ActiveOverlay.CUSTOMIZE) },
             onOpenAllApps = { viewModel.setOverlay(ActiveOverlay.ALL_APPS) },
+            focusRequester = firstFocusRequester,
+            focusRestoreToken = focusRestoreToken,
         )
     } else {
         LazyColumn(
@@ -483,6 +507,9 @@ private fun CinematicHomeContent(
                         cornerRadiusDp = state.config.cardCornerRadiusDp,
                         accentColor = accentColor,
                         onLaunchItem = { viewModel.launchWatchNext(it) },
+                        firstFocusRequester = if (state.rows.isEmpty()) firstFocusRequester else null,
+                        focusRestoreToken = focusRestoreToken,
+                        restoreFirstItemOnToken = state.rows.isEmpty(),
                     )
                 }
             }
@@ -545,6 +572,26 @@ private fun AppShelfRow(
                 if (targetIdx >= 0 && rowListState.layoutInfo.visibleItemsInfo.none { it.index == targetIdx }) {
                     runCatching { rowListState.scrollToItem(targetIdx) }
                 }
+            }
+        }
+
+        // Keep the actively reordered tile continuously composed & visible as it moves horizontally
+        LaunchedEffect(state.reorderState, row.apps) {
+            val activeReorder = state.reorderState
+            if (activeReorder != null && activeReorder.rowId == row.id) {
+                val targetIdx = row.apps.indexOfFirst { it.packageName == activeReorder.packageName }
+                if (targetIdx >= 0) {
+                    val visibleIndices = rowListState.layoutInfo.visibleItemsInfo.map { it.index }
+                    if (visibleIndices.isEmpty() || targetIdx !in visibleIndices) {
+                        runCatching { rowListState.scrollToItem((targetIdx - 1).coerceAtLeast(0)) }
+                    }
+                }
+            }
+        }
+
+        LaunchedEffect(state.returnHomeFocusToken) {
+            if (state.returnHomeFocusToken > 0 && rowIndex == 0) {
+                runCatching { rowListState.animateScrollToItem(0) }
             }
         }
 
@@ -693,10 +740,31 @@ private fun MinimalDockHomeContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            val dockListState = rememberLazyListState()
             val dockRestorePkg = dockApps.firstOrNull { it.packageName == state.focusedApp?.packageName }?.packageName
                 ?: dockApps.firstOrNull()?.packageName
 
+            LaunchedEffect(state.returnHomeFocusToken) {
+                if (state.returnHomeFocusToken > 0 && dockApps.isNotEmpty()) {
+                    runCatching { dockListState.animateScrollToItem(0) }
+                }
+            }
+
+            LaunchedEffect(focusRestoreToken) {
+                if (focusRestoreToken > 0) {
+                    if (dockApps.isEmpty()) {
+                        runCatching { firstFocusRequester.requestFocus() }
+                    } else {
+                        val targetIdx = dockApps.indexOfFirst { it.packageName == dockRestorePkg }
+                        if (targetIdx >= 0 && dockListState.layoutInfo.visibleItemsInfo.none { it.index == targetIdx }) {
+                            runCatching { dockListState.scrollToItem(targetIdx) }
+                        }
+                    }
+                }
+            }
+
             LazyRow(
+                state = dockListState,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                 modifier = Modifier.weight(1f, fill = false),
@@ -732,6 +800,7 @@ private fun MinimalDockHomeContent(
                 icon = Icons.Rounded.Apps,
                 onClick = { viewModel.setOverlay(ActiveOverlay.ALL_APPS) },
                 accentColor = accentColor,
+                modifier = if (dockApps.isEmpty()) Modifier.focusRequester(firstFocusRequester) else Modifier,
             )
         }
     }
@@ -746,9 +815,18 @@ private fun CompactGridHomeContent(
     focusRestoreToken: Int,
 ) {
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    val gridState = rememberLazyGridState()
+    val allChipFocus = remember { FocusRequester() }
 
     val categories = remember(state.config) {
         state.config.allCategories().filter { it.id !in state.config.hiddenCategories }
+    }
+
+    // Reset filter if the currently selected category was deleted or hidden in Customize
+    LaunchedEffect(categories) {
+        if (selectedCategoryId != null && categories.none { it.id == selectedCategoryId }) {
+            selectedCategoryId = null
+        }
     }
 
     val gridApps = remember(state.visibleApps, selectedCategoryId, state.config) {
@@ -759,6 +837,36 @@ private fun CompactGridHomeContent(
                 LauncherRowsBuilder.effectiveCategoryId(it, state.config) == selectedCategoryId
             }
         }
+    }
+
+    val gridRestorePkg = gridApps.firstOrNull { it.packageName == state.focusedApp?.packageName }?.packageName
+        ?: gridApps.firstOrNull()?.packageName
+
+    LaunchedEffect(state.returnHomeFocusToken) {
+        if (state.returnHomeFocusToken > 0 && gridApps.isNotEmpty()) {
+            runCatching { gridState.animateScrollToItem(0) }
+        }
+    }
+
+    LaunchedEffect(focusRestoreToken) {
+        if (focusRestoreToken > 0) {
+            if (gridApps.isEmpty()) {
+                runCatching { allChipFocus.requestFocus() }
+            } else {
+                val targetIdx = gridApps.indexOfFirst { it.packageName == gridRestorePkg }
+                if (targetIdx >= 0 && gridState.layoutInfo.visibleItemsInfo.none { it.index == targetIdx }) {
+                    runCatching { gridState.scrollToItem(targetIdx) }
+                }
+            }
+        }
+    }
+
+    val minCellSize = remember(state.config.cardStyle, state.config.cardSize) {
+        val base = when (state.config.cardStyle) {
+            CardStyle.BANNER_16_9 -> 212.dp
+            CardStyle.SQUARE_TILE -> 140.dp
+        }
+        base * state.config.cardSize.scaleFactor
     }
 
     Column(
@@ -773,6 +881,7 @@ private fun CompactGridHomeContent(
                     accentColor = accentColor,
                     compact = true,
                     onClick = { selectedCategoryId = null },
+                    modifier = Modifier.focusRequester(allChipFocus),
                 )
             }
             itemsIndexed(categories, key = { _, c -> c.id }) { _, cat ->
@@ -786,39 +895,49 @@ private fun CompactGridHomeContent(
             }
         }
 
-        val gridRestorePkg = gridApps.firstOrNull { it.packageName == state.focusedApp?.packageName }?.packageName
-            ?: gridApps.firstOrNull()?.packageName
-
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 185.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            contentPadding = PaddingValues(6.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            itemsIndexed(gridApps, key = { _, app -> "grid_${app.packageName}" }) { idx, app ->
-                AppCard(
-                    app = app,
-                    artwork = viewModel.getArtwork(app.packageName),
-                    cardStyle = state.config.cardStyle,
-                    cardSize = state.config.cardSize,
-                    cornerRadiusDp = state.config.cardCornerRadiusDp,
-                    labelDisplayMode = state.config.labelDisplayMode,
-                    isPinned = app.packageName in state.config.pinnedPackages,
-                    isReordering = false,
-                    customLabel = state.config.effectiveLabel(app),
-                    customBannerOverride = state.config.customAppBanners[app.packageName],
-                    customIconOverride = state.config.customAppIcons[app.packageName],
-                    accentColorOverrideArgb = state.config.customAppAccentColors[app.packageName],
-                    onFocused = { viewModel.onAppFocused(app, selectedCategoryId) },
-                    onClick = { viewModel.launchApp(app) },
-                    onLongClick = { viewModel.openAppActions(app, selectedCategoryId) },
-                    onReorderMove = {},
-                    onReorderDone = {},
-                    focusRequester = if (idx == 0) firstFocusRequester else null,
-                    focusRestoreToken = focusRestoreToken,
-                    isRestoreTarget = app.packageName == gridRestorePkg,
-                )
+        if (gridApps.isEmpty()) {
+            EmptyStateCard(
+                accentColor = accentColor,
+                onOpenCustomize = { viewModel.setOverlay(ActiveOverlay.CUSTOMIZE) },
+                onOpenAllApps = { viewModel.setOverlay(ActiveOverlay.ALL_APPS) },
+                titleOverride = if (selectedCategoryId != null) "No apps in this category" else null,
+                subtitleOverride = if (selectedCategoryId != null) {
+                    "Pick another category above or assign apps via Hold OK → Change Category."
+                } else null,
+            )
+        } else {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Adaptive(minSize = minCellSize),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(6.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                itemsIndexed(gridApps, key = { _, app -> "grid_${app.packageName}" }) { idx, app ->
+                    AppCard(
+                        app = app,
+                        artwork = viewModel.getArtwork(app.packageName),
+                        cardStyle = state.config.cardStyle,
+                        cardSize = state.config.cardSize,
+                        cornerRadiusDp = state.config.cardCornerRadiusDp,
+                        labelDisplayMode = state.config.labelDisplayMode,
+                        isPinned = app.packageName in state.config.pinnedPackages,
+                        isReordering = false,
+                        customLabel = state.config.effectiveLabel(app),
+                        customBannerOverride = state.config.customAppBanners[app.packageName],
+                        customIconOverride = state.config.customAppIcons[app.packageName],
+                        accentColorOverrideArgb = state.config.customAppAccentColors[app.packageName],
+                        onFocused = { viewModel.onAppFocused(app, null) },
+                        onClick = { viewModel.launchApp(app) },
+                        onLongClick = { viewModel.openAppActions(app, null) },
+                        onReorderMove = {},
+                        onReorderDone = {},
+                        focusRequester = if (idx == 0) firstFocusRequester else null,
+                        focusRestoreToken = focusRestoreToken,
+                        isRestoreTarget = app.packageName == gridRestorePkg,
+                    )
+                }
             }
         }
     }
@@ -829,7 +948,20 @@ private fun EmptyStateCard(
     accentColor: Color,
     onOpenCustomize: () -> Unit,
     onOpenAllApps: () -> Unit,
+    focusRequester: FocusRequester? = null,
+    focusRestoreToken: Int = 0,
+    titleOverride: String? = null,
+    subtitleOverride: String? = null,
 ) {
+    val internalFocus = focusRequester ?: remember { FocusRequester() }
+    val interactionEnabled = LocalTvInteractionEnabled.current
+
+    LaunchedEffect(focusRestoreToken) {
+        if (focusRestoreToken > 0 && interactionEnabled) {
+            runCatching { internalFocus.requestFocus() }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -841,19 +973,30 @@ private fun EmptyStateCard(
                 .padding(32.dp),
         ) {
             Text(
-                text = stringResource(R.string.empty_home_title),
+                text = titleOverride ?: stringResource(R.string.empty_home_title),
                 color = Color.White,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = stringResource(R.string.empty_home_subtitle),
+                text = subtitleOverride ?: stringResource(R.string.empty_home_subtitle),
                 color = AuraColors.TextMuted,
                 fontSize = 13.sp,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvPillButton(label = stringResource(R.string.all_apps), icon = Icons.Rounded.Apps, onClick = onOpenAllApps, accentColor = accentColor)
-                TvPillButton(label = stringResource(R.string.customize), icon = Icons.Rounded.Tune, onClick = onOpenCustomize, accentColor = accentColor)
+                TvPillButton(
+                    label = stringResource(R.string.all_apps),
+                    icon = Icons.Rounded.Apps,
+                    onClick = onOpenAllApps,
+                    accentColor = accentColor,
+                    modifier = Modifier.focusRequester(internalFocus),
+                )
+                TvPillButton(
+                    label = stringResource(R.string.customize),
+                    icon = Icons.Rounded.Tune,
+                    onClick = onOpenCustomize,
+                    accentColor = accentColor,
+                )
             }
         }
     }

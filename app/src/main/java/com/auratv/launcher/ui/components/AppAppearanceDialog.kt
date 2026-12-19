@@ -74,6 +74,7 @@ private val RenameKeyboardRows = listOf(
     listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J"),
     listOf("K", "L", "M", "N", "O", "P", "Q", "R", "S", "T"),
     listOf("U", "V", "W", "X", "Y", "Z", " ", "0", "1", "2"),
+    listOf("3", "4", "5", "6", "7", "8", "9", "-", "&", "'"),
 )
 
 fun glyphVectorForId(glyphId: String): ImageVector = when (glyphId) {
@@ -103,7 +104,7 @@ fun AppAppearanceDialog(
     onDismiss: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(AppearanceTab.BANNER) }
-    var draftName by remember(app.packageName, config.customAppNames[app.packageName]) {
+    var draftName by remember(app.packageName) {
         mutableStateOf(config.effectiveLabel(app))
     }
     val firstFocus = remember { FocusRequester() }
@@ -125,7 +126,6 @@ fun AppAppearanceDialog(
                 add(File(scopedDir, "${app.packageName}.jpg"))
                 add(File(scopedDir, "${app.packageName}.webp"))
             }
-            add(File("/sdcard/AuraTV/banners/${app.packageName}.png"))
         }
         candidates.firstOrNull { runCatching { it.exists() && it.canRead() }.getOrDefault(false) }
     }
@@ -137,7 +137,6 @@ fun AppAppearanceDialog(
                 add(File(scopedDir, "${app.packageName}.jpg"))
                 add(File(scopedDir, "${app.packageName}.webp"))
             }
-            add(File("/sdcard/AuraTV/icons/${app.packageName}.png"))
         }
         candidates.firstOrNull { runCatching { it.exists() && it.canRead() }.getOrDefault(false) }
     }
@@ -168,17 +167,26 @@ fun AppAppearanceDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        text = "Customize Tile: ${config.effectiveLabel(app)}",
+                        text = "Customize Tile: ${draftName.trim().ifBlank { app.label }}",
                         color = Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = app.packageName,
                         color = AuraColors.TextMuted,
                         fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -236,7 +244,7 @@ fun AppAppearanceDialog(
                             labelDisplayMode = LabelDisplayMode.ALWAYS,
                             isPinned = app.packageName in config.pinnedPackages,
                             isReordering = false,
-                            customLabel = config.effectiveLabel(app),
+                            customLabel = draftName.trim().ifBlank { app.label },
                             customBannerOverride = currentBanner,
                             customIconOverride = currentIcon,
                             accentColorOverrideArgb = currentAccent,
@@ -470,10 +478,12 @@ fun AppAppearanceDialog(
                                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                                         ) {
                                             Text(
-                                                text = draftName.ifBlank { app.label },
-                                                color = Color.White,
+                                                text = if (draftName.isEmpty()) "${app.label} (default)" else draftName,
+                                                color = if (draftName.isEmpty()) AuraColors.TextMuted else Color.White,
                                                 fontSize = 16.sp,
                                                 fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         TvPillButton(
@@ -483,7 +493,7 @@ fun AppAppearanceDialog(
                                             onClick = {
                                                 if (draftName.isNotEmpty()) {
                                                     draftName = draftName.dropLast(1)
-                                                    onSetName(draftName.ifBlank { null })
+                                                    onSetName(draftName.trim().ifEmpty { null })
                                                 }
                                             },
                                         )
@@ -521,7 +531,10 @@ fun AppAppearanceDialog(
                                                             if (draftName.length < 32) {
                                                                 val next = if (draftName.isEmpty() || draftName.endsWith(" ")) ch else ch.lowercase()
                                                                 draftName += next
-                                                                onSetName(draftName)
+                                                                val trimmed = draftName.trim()
+                                                                if (trimmed.isNotEmpty()) {
+                                                                    onSetName(trimmed)
+                                                                }
                                                             }
                                                         },
                                                         shape = RoundedCornerShape(8.dp),
