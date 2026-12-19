@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,10 +57,7 @@ fun HeroSpotlight(
                             tint = accentColor,
                         )
                         if (isPinned) {
-                            SpotlightTag(
-                                text = "FAVORITE",
-                                tint = AuraColors.Warning,
-                            )
+                            PinnedSpotlightTag()
                         }
                         if (!app.isTvApp) {
                             SpotlightTag(
@@ -102,6 +100,31 @@ fun HeroSpotlight(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PinnedSpotlightTag() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        PearlSparkGlyph(
+            tint = Color(0xF0F8FAFC),
+            modifier = Modifier.size(9.dp),
+        )
+        Text(
+            text = "PINNED",
+            color = Color(0xF0F8FAFC),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.0.sp,
+        )
     }
 }
 

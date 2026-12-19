@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,7 +35,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -302,6 +305,41 @@ fun TvPillButton(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/**
+ * Crisp 4-point pearl spark glyph used consistently for Pinned/Favorite indicators
+ * across app tiles, Hero Spotlight, and App Actions.
+ */
+@Composable
+fun PearlSparkGlyph(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    outlined: Boolean = false,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val inner = 0.135f
+        val path = Path().apply {
+            moveTo(cx, h * 0.06f)
+            lineTo(cx + w * inner, cy - h * inner)
+            lineTo(w * 0.94f, cy)
+            lineTo(cx + w * inner, cy + h * inner)
+            lineTo(cx, h * 0.94f)
+            lineTo(cx - w * inner, cy + h * inner)
+            lineTo(w * 0.06f, cy)
+            lineTo(cx - w * inner, cy - h * inner)
+            close()
+        }
+        if (outlined) {
+            drawPath(path = path, color = tint, style = Stroke(width = (w * 0.095f).coerceAtLeast(1.2f)))
+        } else {
+            drawPath(path = path, color = tint)
         }
     }
 }

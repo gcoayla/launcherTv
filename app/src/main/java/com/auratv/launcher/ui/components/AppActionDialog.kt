@@ -26,8 +26,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -235,9 +233,10 @@ fun AppActionDialog(
                     }
                     item(key = "pin") {
                         DialogActionRow(
-                            icon = if (isPinned) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            icon = null,
+                            sparkOutlined = !isPinned,
                             label = if (isPinned) "Remove from Favorites" else "Pin to Favorites",
-                            accentColor = AuraColors.Warning,
+                            accentColor = accentColor,
                             onClick = {
                                 onTogglePin()
                                 onDismiss()
@@ -313,12 +312,13 @@ fun AppActionDialog(
 
 @Composable
 private fun DialogActionRow(
-    icon: ImageVector,
+    icon: ImageVector?,
     label: String,
     accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    sparkOutlined: Boolean = false,
 ) {
     TvActionSurface(
         onClick = onClick,
@@ -337,12 +337,21 @@ private fun DialogActionRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isFocused) Color(0xFF070B14) else accentColor,
-                modifier = Modifier.size(20.dp),
-            )
+            val iconTint = if (isFocused) Color(0xFF070B14) else accentColor
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp),
+                )
+            } else {
+                PearlSparkGlyph(
+                    tint = iconTint,
+                    outlined = sparkOutlined,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             Text(
                 text = label,
                 color = if (isFocused) Color(0xFF070B14) else Color.White,

@@ -233,6 +233,7 @@ fun SearchOverlay(
                             onReorderMove = {},
                             onReorderDone = {},
                             handleMenuKeyAsLongClick = true,
+                            themeAccentColor = accentColor,
                         )
                     }
                 }

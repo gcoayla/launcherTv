@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.auratv.launcher.R
 import com.auratv.launcher.data.LauncherRowsBuilder
 import com.auratv.launcher.model.AppRowModel
+import com.auratv.launcher.model.BuiltInCategories
 import com.auratv.launcher.model.CardStyle
 import com.auratv.launcher.model.LayoutMode
 import com.auratv.launcher.model.WallpaperThemes
@@ -639,6 +640,8 @@ private fun AppShelfRow(
                     focusRequester = if (rowIndex == 0 && idx == 0) firstFocusRequester else null,
                     focusRestoreToken = focusRestoreToken,
                     isRestoreTarget = isRestoreTarget,
+                    themeAccentColor = accentColor,
+                    showPinnedBadge = row.id != BuiltInCategories.FAVORITES,
                 )
             }
         }
@@ -791,6 +794,8 @@ private fun MinimalDockHomeContent(
                         focusRequester = if (idx == 0) firstFocusRequester else null,
                         focusRestoreToken = focusRestoreToken,
                         isRestoreTarget = app.packageName == dockRestorePkg,
+                        themeAccentColor = accentColor,
+                        showPinnedBadge = false,
                     )
                 }
             }
@@ -936,6 +941,7 @@ private fun CompactGridHomeContent(
                         focusRequester = if (idx == 0) firstFocusRequester else null,
                         focusRestoreToken = focusRestoreToken,
                         isRestoreTarget = app.packageName == gridRestorePkg,
+                        themeAccentColor = accentColor,
                     )
                 }
             }

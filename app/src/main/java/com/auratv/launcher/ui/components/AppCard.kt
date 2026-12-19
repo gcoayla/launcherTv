@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +49,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -94,6 +94,8 @@ fun AppCard(
     focusRestoreToken: Int = 0,
     isRestoreTarget: Boolean = false,
     handleMenuKeyAsLongClick: Boolean = false,
+    themeAccentColor: Color = Color(0xFF38BDF8),
+    showPinnedBadge: Boolean = true,
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val selectKeyTracker = remember { TvSelectKeyTracker(longPressTimeoutMs = 460L, longPressRepeatThreshold = 5) }
@@ -410,23 +412,41 @@ fun AppCard(
                 )
             }
 
-            // Pinned favorite badge
-            if (isPinned) {
+            // Pinned favorite badge — frosted pearl spark (neutral at rest, theme-tinted on focus)
+            if (isPinned && showPinnedBadge) {
+                val sparkAccent by animateColorAsState(
+                    targetValue = if (isFocused) lerp(Color.White, themeAccentColor, 0.62f) else Color(0xE8F8FAFC),
+                    animationSpec = tween(110),
+                    label = "pinnedSparkTint",
+                )
+                val badgeBorder by animateColorAsState(
+                    targetValue = if (isFocused) lerp(Color.White, themeAccentColor, 0.58f) else Color.White.copy(alpha = 0.24f),
+                    animationSpec = tween(110),
+                    label = "pinnedBadgeBorder",
+                )
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(22.dp)
+                        .padding(7.dp)
+                        .size(21.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.56f))
-                        .border(0.75.dp, AuraColors.Warning.copy(alpha = 0.7f), CircleShape),
+                        .background(
+                            if (isFocused) {
+                                Brush.linearGradient(
+                                    colors = listOf(Color(0xA8060A14), Color(0x880B1324))
+                                )
+                            } else {
+                                Brush.linearGradient(
+                                    colors = listOf(Color(0x8E0F172A), Color(0x570F172A))
+                                )
+                            }
+                        )
+                        .border(if (isFocused) 1.dp else 0.75.dp, badgeBorder, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = "Pinned",
-                        tint = AuraColors.Warning,
-                        modifier = Modifier.size(13.dp),
+                    PearlSparkGlyph(
+                        tint = sparkAccent,
+                        modifier = Modifier.size(11.dp),
                     )
                 }
             }

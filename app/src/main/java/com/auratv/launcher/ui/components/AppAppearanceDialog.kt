@@ -253,6 +253,7 @@ fun AppAppearanceDialog(
                             onLongClick = {},
                             onReorderMove = {},
                             onReorderDone = {},
+                            themeAccentColor = accentColor,
                         )
                     }
 

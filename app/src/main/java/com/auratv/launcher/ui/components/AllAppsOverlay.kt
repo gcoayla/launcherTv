@@ -207,6 +207,7 @@ fun AllAppsOverlay(
                             onReorderMove = {},
                             onReorderDone = {},
                             handleMenuKeyAsLongClick = true,
+                            themeAccentColor = accentColor,
                         )
                     }
                 }
