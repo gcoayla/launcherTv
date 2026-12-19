@@ -133,4 +133,4 @@ adb shell cmd package set-home-activity com.auratv.launcher/.MainActivity
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Copyright (c) 2026 gcoayla. Released under the [GNU General Public License v3.0](LICENSE) — free to use, study, modify, and share; any distributed modifications must remain open source under GPLv3.
