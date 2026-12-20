@@ -124,6 +124,28 @@ object LauncherConfigCodec {
 
 class ConfigRepository(private val context: Context) {
     private val configKey = stringPreferencesKey("launcher_config_json")
+    private val snapshotPrefs by lazy {
+        context.getSharedPreferences(SNAPSHOT_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    /**
+     * Fast (~1-2 ms) synchronous snapshot read used strictly as the initial StateFlow value on
+     * cold start so frame 1 renders with the user's real theme, layout, and Favorites instead of
+     * flashing default values while DataStore finishes its async disk read.
+     */
+    fun readFastSnapshotOrDefault(): LauncherConfig {
+        val raw = runCatching { snapshotPrefs.getString(SNAPSHOT_KEY, null) }.getOrNull()
+        return raw?.let { LauncherConfigCodec.decodeOrNull(it) } ?: LauncherConfig()
+    }
+
+    private fun writeSnapshot(encodedJson: String) {
+        runCatching {
+            val current = snapshotPrefs.getString(SNAPSHOT_KEY, null)
+            if (current != encodedJson) {
+                snapshotPrefs.edit().putString(SNAPSHOT_KEY, encodedJson).apply()
+            }
+        }
+    }
 
     val configFlow: Flow<LauncherConfig> = context.auraDataStore.data
         .catch {
@@ -131,36 +153,50 @@ class ConfigRepository(private val context: Context) {
         }
         .map { prefs ->
             val raw = prefs[configKey] ?: return@map LauncherConfig()
-            LauncherConfigCodec.decodeOrNull(raw) ?: LauncherConfig()
+            val decoded = LauncherConfigCodec.decodeOrNull(raw) ?: LauncherConfig()
+            writeSnapshot(LauncherConfigCodec.encode(decoded))
+            decoded
         }
 
     suspend fun update(transform: (LauncherConfig) -> LauncherConfig): Boolean {
         return runCatching {
+            var encodedOut = ""
             context.auraDataStore.edit { prefs ->
                 val current = prefs[configKey]?.let { LauncherConfigCodec.decodeOrNull(it) } ?: LauncherConfig()
                 val updated = LauncherConfigCodec.sanitize(transform(current))
-                prefs[configKey] = LauncherConfigCodec.encode(updated)
+                encodedOut = LauncherConfigCodec.encode(updated)
+                prefs[configKey] = encodedOut
             }
+            if (encodedOut.isNotEmpty()) writeSnapshot(encodedOut)
             true
         }.getOrDefault(false)
     }
 
     suspend fun replace(config: LauncherConfig): Boolean {
         val sanitized = LauncherConfigCodec.sanitize(config)
+        val encoded = LauncherConfigCodec.encode(sanitized)
         return runCatching {
             context.auraDataStore.edit { prefs ->
-                prefs[configKey] = LauncherConfigCodec.encode(sanitized)
+                prefs[configKey] = encoded
             }
+            writeSnapshot(encoded)
             true
         }.getOrDefault(false)
     }
 
     suspend fun resetToDefaults(): Boolean {
+        val encoded = LauncherConfigCodec.encode(LauncherConfig())
         return runCatching {
             context.auraDataStore.edit { prefs ->
-                prefs[configKey] = LauncherConfigCodec.encode(LauncherConfig())
+                prefs[configKey] = encoded
             }
+            writeSnapshot(encoded)
             true
         }.getOrDefault(false)
+    }
+
+    companion object {
+        private const val SNAPSHOT_PREFS_NAME = "aura_tv_config_snapshot"
+        private const val SNAPSHOT_KEY = "snapshot_json"
     }
 }

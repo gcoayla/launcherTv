@@ -89,6 +89,7 @@ data class LauncherUiState(
     val allApps: List<AppItem> = emptyList(),
     val visibleApps: List<AppItem> = emptyList(),
     val rows: List<AppRowModel> = emptyList(),
+    val artworkRevision: Int = 0,
     val watchNextFeed: WatchNextFeed = WatchNextFeed(),
     val nowPlaying: NowPlayingState? = null,
     val isAudioActive: Boolean = false,
@@ -126,8 +127,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val watchNextRepository = WatchNextRepository(appContext)
     private val deviceStatsRepository = DeviceStatsRepository(appContext)
 
-    private val _allApps = MutableStateFlow<List<AppItem>>(emptyList())
-    private val _isLoading = MutableStateFlow(true)
+    private val initialConfig: LauncherConfig = configRepository.readFastSnapshotOrDefault()
+    private val initialCachedEntries = appRepository.readFastCachedEntries()
+    private val initialApps: List<AppItem> = initialCachedEntries.map { it.toAppItem() }
+
+    private val _allApps = MutableStateFlow(initialApps)
+    private val _isLoading = MutableStateFlow(initialApps.isEmpty())
+    private val _artworkRevision = MutableStateFlow(0)
     private val _focusedTarget = MutableStateFlow<FocusedTarget?>(null)
     private val _returnHomeFocusToken = MutableStateFlow(0)
     private val _actionDialog = MutableStateFlow<Pair<AppItem, String?>?>(null)
@@ -172,8 +178,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val configFlow = configRepository.configFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = LauncherConfig(),
+        initialValue = initialConfig,
     )
+
+    private val initialUiState: LauncherUiState = run {
+        val visible = LauncherRowsBuilder.visibleApps(initialApps, initialConfig, appContext.packageName)
+        val rows = LauncherRowsBuilder.buildRows(initialApps, initialConfig, appContext.packageName)
+        val (focusedApp, focusedRowId) = resolveFocusedTarget(rows, visible, null, null)
+        val hour = _currentHour.value
+        val flags = _systemFlags.value
+        LauncherUiState(
+            isLoading = initialApps.isEmpty(),
+            config = initialConfig,
+            activeThemeId = TimeOfDayThemeResolver.resolveThemeId(initialConfig, hour),
+            activeDayPeriod = TimeOfDayThemeResolver.periodForHour(hour),
+            activeWallpaperPath = if (initialConfig.rotateLocalWallpapers) "" else initialConfig.customWallpaperUrl,
+            wallpapersFolderHint = wallpapersFolderHint,
+            backupFilePath = backupFilePath,
+            allApps = initialApps,
+            visibleApps = visible,
+            rows = rows,
+            focusedApp = focusedApp,
+            focusedRowId = focusedRowId,
+            networkStatus = _networkStatus.value,
+            isDefaultHome = flags.isDefaultHome,
+            isAccessibilityEnabled = flags.isAccessibilityEnabled,
+            isNotificationAccessEnabled = flags.isNotificationAccessEnabled,
+            safeRecoveryMode = flags.safeRecoveryMode,
+            safeRecoveryError = flags.safeRecoveryError,
+        )
+    }
 
     val uiState: StateFlow<LauncherUiState> = combine(
         combine(
@@ -216,8 +250,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _localWallpapers,
             _wallpaperRotationIndex,
             _sleepTimer,
-        ) { hour, wallpapers, rotIdx, timer ->
-            AmbientSlice(hour, wallpapers, rotIdx, timer)
+            _artworkRevision,
+        ) { hour, wallpapers, rotIdx, timer, artRev ->
+            AmbientSlice(hour, wallpapers, rotIdx, timer, artRev)
         },
     ) { base, overlay, media, sys, ambient ->
         val visible = LauncherRowsBuilder.visibleApps(base.apps, base.config, appContext.packageName)
@@ -250,6 +285,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             allApps = base.apps,
             visibleApps = visible,
             rows = rows,
+            artworkRevision = ambient.artworkRevision,
             watchNextFeed = media.watchNext,
             nowPlaying = media.nowPlaying,
             isAudioActive = sys.audioActive,
@@ -279,20 +315,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = LauncherUiState(
-            wallpapersFolderHint = wallpapersFolderHint,
-            backupFilePath = backupFilePath,
-        ),
+        initialValue = initialUiState,
     )
 
     init {
         registerPackageReceiver()
-        refreshApps()
+        startInitialAppLoad()
         refreshTvInputs()
         refreshVitals()
         refreshLocalWallpapers()
         observeWeatherConfig()
         scheduleHealthyMarker()
+    }
+
+    private fun startInitialAppLoad() {
+        if (initialCachedEntries.isNotEmpty()) {
+            refreshAppsJob?.cancel()
+            refreshAppsJob = viewModelScope.launch {
+                val priority = priorityPackagesFor(initialApps, configFlow.value)
+                // Phase 1 (~20-40ms): Hydrate visible banners/icons from cacheDir micro-WebPs first
+                appRepository.hydrateArtworkFromDiskCache(
+                    entries = initialCachedEntries,
+                    priorityPackages = priority,
+                    onBatchHydrated = { _artworkRevision.value += 1 },
+                )
+                // Phase 2: Silently reconcile with PackageManager in background (zero spinner)
+                val loaded = appRepository.loadInstalledApps(
+                    priorityPackages = priority,
+                    onPriorityBatchLoaded = { _artworkRevision.value += 1 },
+                )
+                applyLoadedApps(loaded)
+            }
+        } else {
+            refreshApps()
+        }
     }
 
     /**
@@ -308,7 +364,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             refreshSystemStatus(includeHeavyQueries = false)
             if (_allApps.value.isEmpty() || needsArtworkReloadOnForeground) {
                 needsArtworkReloadOnForeground = false
-                refreshApps()
+                rehydrateArtworkThenRefresh()
             }
             startForegroundPolling()
             startWallpaperRotationLoop()
@@ -317,6 +373,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             foregroundPollingJob = null
             wallpaperRotationJob?.cancel()
             wallpaperRotationJob = null
+        }
+    }
+
+    private fun rehydrateArtworkThenRefresh() {
+        refreshAppsJob?.cancel()
+        refreshAppsJob = viewModelScope.launch {
+            val cachedEntries = appRepository.readFastCachedEntries()
+            val priority = priorityPackagesFor(_allApps.value, configFlow.value)
+            if (cachedEntries.isNotEmpty()) {
+                appRepository.hydrateArtworkFromDiskCache(
+                    entries = cachedEntries,
+                    priorityPackages = priority,
+                    onBatchHydrated = { _artworkRevision.value += 1 },
+                )
+            }
+            val loaded = appRepository.loadInstalledApps(
+                priorityPackages = priority,
+                onPriorityBatchLoaded = { _artworkRevision.value += 1 },
+            )
+            applyLoadedApps(loaded)
         }
     }
 
@@ -335,24 +411,50 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (debounceMs > 0L) {
                 delay(debounceMs)
             }
-            val loaded = appRepository.loadInstalledApps()
-            _allApps.value = loaded
-            _isLoading.value = false
-
-            // Reconcile any open app-scoped modal/reorder state if the app was uninstalled
-            val installedPkgs = loaded.mapTo(HashSet(loaded.size)) { it.packageName }
-            _actionDialog.value?.let { (app, _) ->
-                if (app.packageName !in installedPkgs) _actionDialog.value = null
-            }
-            _appearanceDialogApp.value?.let { app ->
-                if (app.packageName !in installedPkgs) _appearanceDialogApp.value = null
-            }
-            _reorderState.value?.let { reorder ->
-                if (reorder.packageName !in installedPkgs) _reorderState.value = null
-            }
-
-            refreshWatchNext(loaded)
+            val priority = priorityPackagesFor(_allApps.value, configFlow.value)
+            val loaded = appRepository.loadInstalledApps(
+                priorityPackages = priority,
+                onPriorityBatchLoaded = { _artworkRevision.value += 1 },
+            )
+            applyLoadedApps(loaded)
         }
+    }
+
+    private fun applyLoadedApps(loaded: List<AppItem>) {
+        if (_allApps.value != loaded) {
+            _allApps.value = loaded
+        }
+        _isLoading.value = false
+        _artworkRevision.value += 1
+
+        // Reconcile any open app-scoped modal/reorder state if the app was uninstalled
+        val installedPkgs = loaded.mapTo(HashSet(loaded.size)) { it.packageName }
+        _actionDialog.value?.let { (app, _) ->
+            if (app.packageName !in installedPkgs) _actionDialog.value = null
+        }
+        _appearanceDialogApp.value?.let { app ->
+            if (app.packageName !in installedPkgs) _appearanceDialogApp.value = null
+        }
+        _reorderState.value?.let { reorder ->
+            if (reorder.packageName !in installedPkgs) _reorderState.value = null
+        }
+
+        refreshWatchNext(loaded)
+    }
+
+    private fun priorityPackagesFor(apps: List<AppItem>, config: LauncherConfig): Set<String> {
+        val result = LinkedHashSet<String>(14)
+        config.pinnedPackages.take(8).forEach { result.add(it) }
+        if (apps.isNotEmpty()) {
+            val rows = LauncherRowsBuilder.buildRows(apps, config, appContext.packageName)
+            for (row in rows.take(2)) {
+                for (app in row.apps.take(6)) {
+                    result.add(app.packageName)
+                    if (result.size >= 14) return result
+                }
+            }
+        }
+        return result
     }
 
     fun refreshLocalWallpapers() {
@@ -1464,6 +1566,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val wallpapers: List<LocalWallpaperItem>,
         val rotationIndex: Int,
         val sleepTimer: SleepTimerState,
+        val artworkRevision: Int,
     )
 
     companion object {

@@ -1,8 +1,10 @@
 package com.auratv.launcher
 
 import android.content.Intent
+import com.auratv.launcher.data.AppIndexCacheCodec
 import com.auratv.launcher.data.AppRepository
 import com.auratv.launcher.data.BackupStorageHelper
+import com.auratv.launcher.data.CachedAppEntry
 import com.auratv.launcher.data.LauncherConfigCodec
 import com.auratv.launcher.data.LauncherRowsBuilder
 import com.auratv.launcher.model.AppItem
@@ -325,5 +327,61 @@ class AdversarialQaRegressionTest {
         // Canceled KeyUp -> NONE
         assertEquals(TvSelectKeyAction.NONE, tracker.onKeyDown(2000L, 0, false, true))
         assertEquals(TvSelectKeyAction.NONE, tracker.onKeyUp(2100L, true, true))
+    }
+
+    @Test
+    fun `app index cache round trips entries safely and rejects corrupt or duplicate payloads`() {
+        val entries = listOf(
+            CachedAppEntry(
+                packageName = "com.netflix.ninja",
+                label = "Netflix",
+                activityName = "com.netflix.ninja.MainActivity",
+                isTvApp = true,
+                isGame = false,
+                isSystemApp = false,
+                defaultCategoryId = BuiltInCategories.STREAMING,
+                accentColorArgb = 0xFFE50914.toInt(),
+                hasBanner = true,
+                lastUpdateTime = 1734567890L,
+            ),
+            CachedAppEntry(
+                packageName = "com.netflix.ninja",
+                label = "Netflix Duplicate",
+                activityName = "Main",
+                isTvApp = true,
+                isGame = false,
+                isSystemApp = false,
+                defaultCategoryId = BuiltInCategories.STREAMING,
+                accentColorArgb = 0xFFE50914.toInt(),
+                hasBanner = true,
+                lastUpdateTime = 1734567890L,
+            ),
+            CachedAppEntry(
+                packageName = "",
+                label = "Invalid Blank Pkg",
+                activityName = "",
+                isTvApp = false,
+                isGame = false,
+                isSystemApp = false,
+                defaultCategoryId = BuiltInCategories.UTILITIES,
+                accentColorArgb = 0,
+                hasBanner = false,
+            ),
+        )
+
+        val encoded = AppIndexCacheCodec.encode(entries)
+        val decoded = AppIndexCacheCodec.decodeOrEmpty(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals("com.netflix.ninja", decoded[0].packageName)
+        assertEquals(1734567890L, decoded[0].lastUpdateTime)
+        assertEquals("Netflix", decoded[0].toAppItem().label)
+
+        assertTrue(AppIndexCacheCodec.decodeOrEmpty("{corrupt").isEmpty())
+        assertTrue(AppIndexCacheCodec.decodeOrEmpty("").isEmpty())
+        assertTrue(AppIndexCacheCodec.decodeOrEmpty(null).isEmpty())
+
+        val artName = AppRepository.artFileName("../evil/pkg", 42L, isBanner = true)
+        assertFalse(artName.contains("/"))
+        assertTrue(artName.endsWith("_42_b.webp"))
     }
 }

@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -292,6 +293,32 @@ fun AppCard(
                     onClick = { if (isReordering) onReorderDone() else onClick() },
                 ),
         ) {
+            val hasArtReady = artwork != null
+            val artAlpha by animateFloatAsState(
+                targetValue = if (hasArtReady) 1f else 0f,
+                animationSpec = tween(140),
+                label = "appArtFadeIn",
+            )
+
+            // Subtle adaptive base always present behind banner so progressive hydration fades in cleanly
+            val baseBackdropBrush = if (bannerPreset != null) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(bannerPreset.startArgb),
+                        Color(bannerPreset.midArgb),
+                        Color(bannerPreset.endArgb),
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = listOf(
+                        accent.copy(alpha = 0.44f),
+                        Color(0xFF10172A),
+                        Color(0xFF0A0F1D),
+                    )
+                )
+            }
+
             when {
                 // 1. Custom Banner Image (URL or local file — works in both 16:9 and Square Tile modes)
                 bannerImageModel != null -> {
@@ -309,38 +336,28 @@ fun AppCard(
                     iconGlyphId == null &&
                     iconImageModel == null &&
                     artwork?.banner != null -> {
-                    Image(
-                        bitmap = artwork.banner,
-                        contentDescription = displayLabel,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(baseBackdropBrush),
+                    ) {
+                        Image(
+                            bitmap = artwork.banner,
+                            contentDescription = displayLabel,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = artAlpha },
+                        )
+                    }
                 }
 
                 // 3. Studio Banner Backdrop (Preset or adaptive accent) + Custom/Original Icon
                 else -> {
-                    val bgBrush = if (bannerPreset != null) {
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(bannerPreset.startArgb),
-                                Color(bannerPreset.midArgb),
-                                Color(bannerPreset.endArgb),
-                            )
-                        )
-                    } else {
-                        Brush.linearGradient(
-                            colors = listOf(
-                                accent.copy(alpha = 0.44f),
-                                Color(0xFF10172A),
-                                Color(0xFF0A0F1D),
-                            )
-                        )
-                    }
-
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(bgBrush),
+                            .background(baseBackdropBrush),
                         contentAlignment = Alignment.Center,
                     ) {
                         val iconSize = (if (cardStyle == CardStyle.BANNER_16_9) 56.dp else 64.dp) * cardSize.scaleFactor
@@ -379,7 +396,25 @@ fun AppCard(
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier
                                         .size(iconSize)
-                                        .clip(RoundedCornerShape(14.dp)),
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .graphicsLayer { alpha = artAlpha },
+                                )
+                            }
+                            artwork == null -> {
+                                // Artwork is hydrating (~25-50ms from micro-WebP disk cache):
+                                // keep a calm frosted gloss sheen instead of flashing a generic icon.
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    Color.White.copy(alpha = 0.08f),
+                                                    Color.Transparent,
+                                                    Color.White.copy(alpha = 0.04f),
+                                                )
+                                            )
+                                        ),
                                 )
                             }
                             else -> {

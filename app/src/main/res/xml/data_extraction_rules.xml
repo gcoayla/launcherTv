@@ -3,9 +3,11 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="aura_tv_safety.xml" />
         <exclude domain="sharedpref" path="aura_tv_accent_cache.xml" />
+        <exclude domain="sharedpref" path="aura_tv_config_snapshot.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="aura_tv_safety.xml" />
         <exclude domain="sharedpref" path="aura_tv_accent_cache.xml" />
+        <exclude domain="sharedpref" path="aura_tv_config_snapshot.xml" />
     </device-transfer>
 </data-extraction-rules>

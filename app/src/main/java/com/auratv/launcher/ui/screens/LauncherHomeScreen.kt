@@ -1,6 +1,10 @@
 package com.auratv.launcher.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -31,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -220,19 +224,10 @@ fun LauncherHomeScreen(
                             subtitleOverride = "Custom shelves are paused after a rapid startup crash. Use Reset Layout above, open All Apps, or Dismiss to resume.",
                         )
                     } else if (state.isLoading) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                CircularProgressIndicator(color = accentColor)
-                                Text(
-                                    text = stringResource(R.string.loading_apps),
-                                    color = AuraColors.TextSecondary,
-                                    fontSize = 14.sp,
-                                )
-                            }
-                        }
+                        LauncherSkeletonContent(
+                            config = state.config,
+                            accentColor = accentColor,
+                        )
                     } else {
                         when (state.config.layoutMode) {
                             LayoutMode.CINEMATIC -> CinematicHomeContent(
@@ -306,11 +301,12 @@ fun LauncherHomeScreen(
                 CompositionLocalProvider(
                     LocalTvInteractionEnabled provides (overlayInteractive && state.activeOverlay == ActiveOverlay.SEARCH)
                 ) {
+                    val artRev = state.artworkRevision
                     SearchOverlay(
                         allApps = state.visibleApps,
                         config = state.config,
                         accentColor = accentColor,
-                        getArtwork = { viewModel.getArtwork(it) },
+                        getArtwork = { pkg -> if (artRev >= 0) viewModel.getArtwork(pkg) else null },
                         onLaunchApp = { viewModel.launchApp(it) },
                         onOpenActions = { viewModel.openAppActions(it, null) },
                         onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
@@ -326,11 +322,12 @@ fun LauncherHomeScreen(
                 CompositionLocalProvider(
                     LocalTvInteractionEnabled provides (overlayInteractive && state.activeOverlay == ActiveOverlay.ALL_APPS)
                 ) {
+                    val artRev = state.artworkRevision
                     AllAppsOverlay(
                         allApps = state.allApps,
                         config = state.config,
                         accentColor = accentColor,
-                        getArtwork = { viewModel.getArtwork(it) },
+                        getArtwork = { pkg -> if (artRev >= 0) viewModel.getArtwork(pkg) else null },
                         onLaunchApp = { viewModel.launchApp(it) },
                         onOpenActions = { viewModel.openAppActions(it, null) },
                         onClose = { viewModel.setOverlay(ActiveOverlay.NONE) },
@@ -362,7 +359,9 @@ fun LauncherHomeScreen(
                     AppActionDialog(
                         app = dialogApp,
                         displayLabel = state.config.effectiveLabel(dialogApp),
-                        artwork = viewModel.getArtwork(dialogApp.packageName),
+                        artwork = remember(dialogApp.packageName, state.artworkRevision) {
+                            viewModel.getArtwork(dialogApp.packageName)
+                        },
                         rowId = rowId,
                         isPinned = dialogApp.packageName in state.config.pinnedPackages,
                         isHidden = dialogApp.packageName in state.config.hiddenPackages,
@@ -394,7 +393,9 @@ fun LauncherHomeScreen(
                 CompositionLocalProvider(LocalTvInteractionEnabled provides true) {
                     AppAppearanceDialog(
                         app = appearanceApp,
-                        artwork = viewModel.getArtwork(appearanceApp.packageName),
+                        artwork = remember(appearanceApp.packageName, state.artworkRevision) {
+                            viewModel.getArtwork(appearanceApp.packageName)
+                        },
                         config = state.config,
                         accentColor = accentColor,
                         onSetName = { viewModel.setCustomAppName(appearanceApp.packageName, it) },
@@ -621,7 +622,9 @@ private fun AppShelfRow(
                         )
                 AppCard(
                     app = app,
-                    artwork = viewModel.getArtwork(app.packageName),
+                    artwork = remember(app.packageName, state.artworkRevision) {
+                        viewModel.getArtwork(app.packageName)
+                    },
                     cardStyle = state.config.cardStyle,
                     cardSize = state.config.cardSize,
                     cornerRadiusDp = state.config.cardCornerRadiusDp,
@@ -775,7 +778,9 @@ private fun MinimalDockHomeContent(
                 itemsIndexed(dockApps, key = { _, app -> "dock_${app.packageName}" }) { idx, app ->
                     AppCard(
                         app = app,
-                        artwork = viewModel.getArtwork(app.packageName),
+                        artwork = remember(app.packageName, state.artworkRevision) {
+                            viewModel.getArtwork(app.packageName)
+                        },
                         cardStyle = state.config.cardStyle,
                         cardSize = com.auratv.launcher.model.CardSize.COMPACT,
                         cornerRadiusDp = state.config.cardCornerRadiusDp,
@@ -922,7 +927,9 @@ private fun CompactGridHomeContent(
                 itemsIndexed(gridApps, key = { _, app -> "grid_${app.packageName}" }) { idx, app ->
                     AppCard(
                         app = app,
-                        artwork = viewModel.getArtwork(app.packageName),
+                        artwork = remember(app.packageName, state.artworkRevision) {
+                            viewModel.getArtwork(app.packageName)
+                        },
                         cardStyle = state.config.cardStyle,
                         cardSize = state.config.cardSize,
                         cornerRadiusDp = state.config.cardCornerRadiusDp,
@@ -943,6 +950,119 @@ private fun CompactGridHomeContent(
                         isRestoreTarget = app.packageName == gridRestorePkg,
                         themeAccentColor = accentColor,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherSkeletonContent(
+    config: com.auratv.launcher.model.LauncherConfig,
+    accentColor: Color,
+) {
+    val pulseAlpha = if (config.oledCalmMode) {
+        0.09f
+    } else {
+        val transition = rememberInfiniteTransition(label = "skeletonPulse")
+        val value by transition.animateFloat(
+            initialValue = 0.06f,
+            targetValue = 0.13f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "skeletonAlpha",
+        )
+        value
+    }
+
+    val cardW = when (config.cardStyle) {
+        CardStyle.BANNER_16_9 -> 208.dp
+        CardStyle.SQUARE_TILE -> 132.dp
+    } * config.cardSize.scaleFactor
+    val cardH = when (config.cardStyle) {
+        CardStyle.BANNER_16_9 -> 117.dp
+        CardStyle.SQUARE_TILE -> 132.dp
+    } * config.cardSize.scaleFactor
+    val cardShape = RoundedCornerShape(config.cardCornerRadiusDp.dp)
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        if (config.layoutMode == LayoutMode.CINEMATIC && config.showHeroSpotlight) {
+            Column(
+                modifier = Modifier.padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(108.dp)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accentColor.copy(alpha = pulseAlpha + 0.06f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(240.dp)
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = pulseAlpha + 0.04f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(300.dp)
+                        .height(13.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.White.copy(alpha = pulseAlpha)),
+                )
+            }
+        }
+
+        val shelfCount = if (config.layoutMode == LayoutMode.MINIMAL_DOCK) 1 else 2
+        if (config.layoutMode == LayoutMode.MINIMAL_DOCK) {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+
+        repeat(shelfCount) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (config.layoutMode != LayoutMode.MINIMAL_DOCK) {
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .width(142.dp)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White.copy(alpha = pulseAlpha + 0.03f)),
+                    )
+                }
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    repeat(4) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(cardW)
+                                    .height(cardH)
+                                    .clip(cardShape)
+                                    .background(Color.White.copy(alpha = pulseAlpha))
+                                    .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(cardW * 0.52f)
+                                    .height(11.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color.White.copy(alpha = pulseAlpha * 0.8f)),
+                            )
+                        }
+                    }
                 }
             }
         }
