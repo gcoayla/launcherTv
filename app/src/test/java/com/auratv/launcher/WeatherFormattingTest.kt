@@ -1,9 +1,12 @@
 package com.auratv.launcher
 
+import com.auratv.launcher.data.WeatherRepository
 import com.auratv.launcher.model.GeocodingCity
 import com.auratv.launcher.model.WeatherCodeMapper
 import com.auratv.launcher.model.WeatherSnapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WeatherFormattingTest {
@@ -33,5 +36,35 @@ class WeatherFormattingTest {
 
         val miami = GeocodingCity("Miami", "United States", "Florida", 25.76, -80.19)
         assertEquals("Miami, Florida, United States", miami.displayLabel)
+    }
+
+    @Test
+    fun `parses GeoJS and ipwho_is IP geolocation payloads safely`() {
+        val repo = WeatherRepository()
+
+        val geoJsJson = """
+            {"city":"Arequipa","country":"Peru","region":"Arequipa","latitude":"-16.4014","longitude":"-71.5343"}
+        """.trimIndent()
+        val geoCity = repo.parseGeoJsOrNull(geoJsJson)
+        assertNotNull(geoCity)
+        assertEquals("Arequipa", geoCity!!.name)
+        assertEquals("Peru", geoCity.country)
+        assertEquals(-16.4014, geoCity.latitude, 0.0001)
+        assertEquals(-71.5343, geoCity.longitude, 0.0001)
+
+        val ipWhoIsJson = """
+            {"success":true,"city":"Arequipa","country":"Peru","region":"Arequipa","latitude":-16.3989,"longitude":-71.5374}
+        """.trimIndent()
+        val whoCity = repo.parseIpWhoIsOrNull(ipWhoIsJson)
+        assertNotNull(whoCity)
+        assertEquals("Arequipa", whoCity!!.name)
+        assertEquals(-16.3989, whoCity.latitude, 0.0001)
+
+        // Reject error responses, invalid coordinates, and blank cities
+        assertNull(repo.parseIpWhoIsOrNull("""{"success":false,"city":"Arequipa","latitude":-16.4,"longitude":-71.5}"""))
+        assertNull(repo.parseGeoJsOrNull("""{"city":"","latitude":"-16.4","longitude":"-71.5"}"""))
+        assertNull(repo.parseGeoJsOrNull("""{"city":"Nowhere","latitude":"999.0","longitude":"-71.5"}"""))
+        assertNull(repo.parseGeoJsOrNull("""{"city":"NullIsland","latitude":"0.0","longitude":"0.0"}"""))
+        assertNull(repo.parseGeoJsOrNull("{broken"))
     }
 }

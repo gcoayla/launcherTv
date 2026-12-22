@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -560,9 +561,16 @@ fun CustomizeDrawer(
 
                             item { SectionHeading("WEATHER (OPEN-METEO, NO API KEY)", accentColor) }
                             item {
+                                val isAutoLocation = state.config.weatherCity.isBlank() ||
+                                    state.config.weatherLatitude == null ||
+                                    state.config.weatherLongitude == null
                                 ToggleSettingRow(
                                     title = "Show Weather Pill",
-                                    subtitle = if (state.config.weatherCity.isNotBlank()) "City: ${state.config.weatherCity}" else "Pick or search any city below",
+                                    subtitle = when {
+                                        !isAutoLocation -> "Manual: ${state.config.weatherCity}"
+                                        state.weather != null -> "Auto (IP): ${state.weather.cityName}"
+                                        else -> "Auto (IP location) · or pick a city below"
+                                    },
                                     checked = state.config.showWeather,
                                     accentColor = accentColor,
                                     onToggle = { viewModel.setShowWeather(!state.config.showWeather) },
@@ -578,12 +586,23 @@ fun CustomizeDrawer(
                                 )
                             }
                             item {
+                                val isAutoLocation = state.config.weatherCity.isBlank() ||
+                                    state.config.weatherLatitude == null ||
+                                    state.config.weatherLongitude == null
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TvPillButton(
+                                            label = stringResource(R.string.auto_ip_location_button),
+                                            icon = Icons.Rounded.MyLocation,
+                                            isActive = isAutoLocation,
+                                            accentColor = accentColor,
+                                            compact = true,
+                                            onClick = { viewModel.useAutoWeatherLocation() },
+                                        )
+                                        TvPillButton(
                                             label = stringResource(R.string.search_any_city_button),
                                             icon = Icons.Rounded.Search,
-                                            isActive = true,
+                                            isActive = !isAutoLocation,
                                             accentColor = accentColor,
                                             compact = true,
                                             onClick = {
@@ -592,17 +611,6 @@ fun CustomizeDrawer(
                                             },
                                             modifier = Modifier.focusRequester(searchCityFocus),
                                         )
-                                        if (state.config.weatherCity.isNotBlank()) {
-                                            TvPillButton(
-                                                label = stringResource(R.string.clear),
-                                                icon = Icons.Rounded.Close,
-                                                onClick = {
-                                                    viewModel.clearWeatherCity()
-                                                    runCatching { searchCityFocus.requestFocus() }
-                                                },
-                                                compact = true,
-                                            )
-                                        }
                                     }
 
                                     viewModel.quickPresetCities.chunked(2).forEach { pair ->
@@ -613,7 +621,7 @@ fun CustomizeDrawer(
                                             pair.forEach { city ->
                                                 CityChip(
                                                     city = city,
-                                                    selected = state.config.weatherCity == city.name,
+                                                    selected = !isAutoLocation && state.config.weatherCity == city.name,
                                                     accentColor = accentColor,
                                                     onClick = { viewModel.selectWeatherCity(city) },
                                                     modifier = Modifier.weight(1f),

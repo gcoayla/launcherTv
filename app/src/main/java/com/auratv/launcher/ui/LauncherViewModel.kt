@@ -161,6 +161,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var refreshAppsJob: Job? = null
     private var searchCitiesJob: Job? = null
     private var toastJob: Job? = null
+    private var weatherFetchJob: Job? = null
+    private var cachedAutoCity: GeocodingCity? = null
+    private var cachedAutoCityFetchedAtMs: Long = 0L
+    private var lastAutoDetectFailAtMs: Long = 0L
     private var isForegroundActive = false
     private var needsArtworkReloadOnForeground = false
     private var lastExitBackElapsedMs = 0L
@@ -1179,10 +1183,38 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearWeatherCity() {
+        useAutoWeatherLocation()
+    }
+
+    fun useAutoWeatherLocation() {
         searchCitiesJob?.cancel()
+        weatherFetchJob?.cancel()
         _weather.value = null
         _citySearch.value = CitySearchState()
-        updateConfig { it.copy(weatherCity = "", weatherLatitude = null, weatherLongitude = null) }
+        cachedAutoCity = null
+        cachedAutoCityFetchedAtMs = 0L
+        lastAutoDetectFailAtMs = 0L
+
+        val alreadyAuto = configFlow.value.showWeather &&
+            configFlow.value.weatherCity.isBlank() &&
+            configFlow.value.weatherLatitude == null &&
+            configFlow.value.weatherLongitude == null
+
+        if (alreadyAuto) {
+            weatherFetchJob = viewModelScope.launch {
+                resolveAndFetchWeather(configFlow.value, forceGeoRefresh = true)
+            }
+        } else {
+            updateConfig {
+                it.copy(
+                    showWeather = true,
+                    weatherCity = "",
+                    weatherLatitude = null,
+                    weatherLongitude = null,
+                )
+            }
+        }
+        showToast("Weather set to Auto (IP location)")
     }
 
     fun searchCities(query: String) {
@@ -1404,24 +1436,79 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 .distinctUntilChanged()
                 .collect { key ->
-                    if (!key.showWeather || key.lat == null || key.lon == null || key.city.isBlank()) {
+                    weatherFetchJob?.cancel()
+                    if (!key.showWeather) {
                         _weather.value = null
                     } else {
-                        // Clear stale weather immediately when switching cities
-                        if (_weather.value?.cityName != key.city) {
-                            _weather.value = null
-                        }
-                        val snapshot = weatherRepository.fetchWeather(key.city, key.lat, key.lon)
-                        val latest = configFlow.value
-                        val stillMatches = latest.showWeather &&
-                            latest.weatherCity == key.city &&
-                            latest.weatherLatitude == key.lat &&
-                            latest.weatherLongitude == key.lon
-                        if (snapshot != null && stillMatches) {
-                            _weather.value = snapshot
+                        val cfgSnapshot = configFlow.value.copy(
+                            showWeather = key.showWeather,
+                            weatherCity = key.city,
+                            weatherLatitude = key.lat,
+                            weatherLongitude = key.lon,
+                        )
+                        weatherFetchJob = viewModelScope.launch {
+                            resolveAndFetchWeather(cfgSnapshot, forceGeoRefresh = false)
                         }
                     }
                 }
+        }
+    }
+
+    private suspend fun resolveAndFetchWeather(
+        cfg: LauncherConfig,
+        forceGeoRefresh: Boolean,
+    ) {
+        if (!cfg.showWeather) {
+            _weather.value = null
+            return
+        }
+        val manualLat = cfg.weatherLatitude
+        val manualLon = cfg.weatherLongitude
+        val isManual = cfg.weatherCity.isNotBlank() && manualLat != null && manualLon != null
+
+        if (isManual) {
+            if (_weather.value?.cityName != cfg.weatherCity) {
+                _weather.value = null
+            }
+            val snapshot = weatherRepository.fetchWeather(cfg.weatherCity, manualLat!!, manualLon!!)
+            val latest = configFlow.value
+            val stillMatches = latest.showWeather &&
+                latest.weatherCity == cfg.weatherCity &&
+                latest.weatherLatitude == manualLat &&
+                latest.weatherLongitude == manualLon
+            if (snapshot != null && stillMatches) {
+                _weather.value = snapshot
+            }
+            return
+        }
+
+        // Automatic IP geolocation fallback when no manual city is set
+        if (!SafeIntents.getNetworkStatus(appContext).isConnected) return
+        val now = System.currentTimeMillis()
+        val autoCity = if (!forceGeoRefresh && cachedAutoCity != null && (now - cachedAutoCityFetchedAtMs) < AUTO_GEO_CACHE_MS) {
+            cachedAutoCity
+        } else {
+            if (!forceGeoRefresh && (now - lastAutoDetectFailAtMs) < AUTO_GEO_RETRY_BACKOFF_MS) {
+                return
+            }
+            val detected = weatherRepository.detectCityByIp()
+            if (detected != null) {
+                cachedAutoCity = detected
+                cachedAutoCityFetchedAtMs = now
+                lastAutoDetectFailAtMs = 0L
+                detected
+            } else {
+                lastAutoDetectFailAtMs = now
+                null
+            }
+        } ?: return
+
+        val snapshot = weatherRepository.fetchWeather(autoCity.name, autoCity.latitude, autoCity.longitude)
+        val latest = configFlow.value
+        val stillAuto = latest.showWeather &&
+            (latest.weatherCity.isBlank() || latest.weatherLatitude == null || latest.weatherLongitude == null)
+        if (snapshot != null && stillAuto) {
+            _weather.value = snapshot
         }
     }
 
@@ -1436,20 +1523,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 _isAudioActive.value = deviceStatsRepository.isAudioActive()
                 NowPlayingBridge.refreshFromContext(appContext)
                 val cfg = configFlow.value
-                val lat = cfg.weatherLatitude
-                val lon = cfg.weatherLongitude
                 val stale = _weather.value?.let { System.currentTimeMillis() - it.fetchedAtMs > 25 * 60_000L } ?: true
-                if (net.isConnected && cfg.showWeather && lat != null && lon != null && cfg.weatherCity.isNotBlank() && stale) {
-                    val snapshot = weatherRepository.fetchWeather(cfg.weatherCity, lat, lon)
-                    val latest = configFlow.value
-                    if (snapshot != null &&
-                        latest.showWeather &&
-                        latest.weatherCity == cfg.weatherCity &&
-                        latest.weatherLatitude == lat &&
-                        latest.weatherLongitude == lon
-                    ) {
-                        _weather.value = snapshot
-                    }
+                if (net.isConnected && cfg.showWeather && stale) {
+                    resolveAndFetchWeather(cfg, forceGeoRefresh = false)
                 }
             }
         }
@@ -1497,6 +1573,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         refreshAppsJob?.cancel()
         searchCitiesJob?.cancel()
         toastJob?.cancel()
+        weatherFetchJob?.cancel()
         if (receiverRegistered) {
             runCatching { appContext.unregisterReceiver(packageReceiver) }
             receiverRegistered = false
@@ -1570,6 +1647,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     )
 
     companion object {
+        private const val AUTO_GEO_CACHE_MS = 6L * 60L * 60_000L
+        private const val AUTO_GEO_RETRY_BACKOFF_MS = 5L * 60_000L
+
         /**
          * Resolves a guaranteed-valid (focusedApp, focusedRowId) pair against the current shelves so
          * programmatic focus restoration never targets a hidden/removed row or app.

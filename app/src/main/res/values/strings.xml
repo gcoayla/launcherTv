@@ -76,6 +76,7 @@
     <string name="reset_shortcuts">Reset Shortcuts to Defaults</string>
     <string name="custom_title_button">Custom Title…</string>
     <string name="search_any_city_button">Search Any City…</string>
+    <string name="auto_ip_location_button">Auto (IP)</string>
     <string name="custom_shelf_button">Custom Shelf…</string>
     <string name="empty_home_title">No visible apps on home shelves</string>
     <string name="empty_home_subtitle">All categories or apps may be hidden. Open All Apps or Customize to restore them.</string>

@@ -76,6 +76,7 @@
     <string name="reset_shortcuts">Restablecer atajos</string>
     <string name="custom_title_button">Título personalizado…</string>
     <string name="search_any_city_button">Buscar cualquier ciudad…</string>
+    <string name="auto_ip_location_button">Auto (IP)</string>
     <string name="custom_shelf_button">Fila personalizada…</string>
     <string name="empty_home_title">No hay apps visibles en inicio</string>
     <string name="empty_home_subtitle">Todas las categorías o apps están ocultas. Abre Todas las apps o Personalizar para restaurarlas.</string>

@@ -38,6 +38,25 @@ private data class OpenMeteoGeoItem(
     val longitude: Double = 0.0,
 )
 
+@Serializable
+private data class GeoJsResponse(
+    val city: String? = null,
+    val country: String? = null,
+    val region: String? = null,
+    val latitude: String? = null,
+    val longitude: String? = null,
+)
+
+@Serializable
+private data class IpWhoIsResponse(
+    val success: Boolean = true,
+    val city: String? = null,
+    val country: String? = null,
+    val region: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+)
+
 class WeatherRepository {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -73,6 +92,69 @@ class WeatherRepository {
                 isDay = (current.isDay ?: 1) != 0,
             )
         }.getOrNull()
+    }
+
+    /**
+     * Zero-permission HTTPS IP geolocation with automatic fallback across two free,
+     * no-API-key providers (GeoJS -> ipwho.is). Used only when the user has not set
+     * a manual city.
+     */
+    suspend fun detectCityByIp(): GeocodingCity? = withContext(Dispatchers.IO) {
+        runCatching {
+            httpGet(GEOJS_ENDPOINT)?.let { parseGeoJsOrNull(it) }
+        }.getOrNull() ?: runCatching {
+            httpGet(IPWHOIS_ENDPOINT)?.let { parseIpWhoIsOrNull(it) }
+        }.getOrNull()
+    }
+
+    internal fun parseGeoJsOrNull(body: String): GeocodingCity? {
+        return runCatching {
+            val parsed = json.decodeFromString<GeoJsResponse>(body)
+            val city = parsed.city?.trim().orEmpty()
+            val lat = parsed.latitude?.trim()?.toDoubleOrNull()
+            val lon = parsed.longitude?.trim()?.toDoubleOrNull()
+            buildValidatedCity(
+                name = city,
+                country = parsed.country?.trim().orEmpty(),
+                region = parsed.region?.trim(),
+                latitude = lat,
+                longitude = lon,
+            )
+        }.getOrNull()
+    }
+
+    internal fun parseIpWhoIsOrNull(body: String): GeocodingCity? {
+        return runCatching {
+            val parsed = json.decodeFromString<IpWhoIsResponse>(body)
+            if (!parsed.success) return@runCatching null
+            buildValidatedCity(
+                name = parsed.city?.trim().orEmpty(),
+                country = parsed.country?.trim().orEmpty(),
+                region = parsed.region?.trim(),
+                latitude = parsed.latitude,
+                longitude = parsed.longitude,
+            )
+        }.getOrNull()
+    }
+
+    private fun buildValidatedCity(
+        name: String,
+        country: String,
+        region: String?,
+        latitude: Double?,
+        longitude: Double?,
+    ): GeocodingCity? {
+        if (name.isBlank() || latitude == null || longitude == null) return null
+        if (!latitude.isFinite() || !longitude.isFinite()) return null
+        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+        if (latitude == 0.0 && longitude == 0.0) return null
+        return GeocodingCity(
+            name = name,
+            country = country,
+            admin1 = region?.takeIf { it.isNotBlank() },
+            latitude = latitude,
+            longitude = longitude,
+        )
     }
 
     suspend fun searchCities(query: String): List<GeocodingCity> = withContext(Dispatchers.IO) {
@@ -129,5 +211,7 @@ class WeatherRepository {
 
     companion object {
         private const val MAX_RESPONSE_BYTES = 256 * 1024
+        private const val GEOJS_ENDPOINT = "https://get.geojs.io/v1/ip/geo.json"
+        private const val IPWHOIS_ENDPOINT = "https://ipwho.is/"
     }
 }
