@@ -1,5 +1,6 @@
 package com.auratv.launcher.ui.components
 
+import android.os.Environment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -141,7 +142,8 @@ fun AppAppearanceDialog(
         candidates.firstOrNull { runCatching { it.exists() && it.canRead() }.getOrDefault(false) }
     }
     val scopedHintPath = remember(app.packageName) {
-        val dir = context.getExternalFilesDir("banners")?.absolutePath ?: "/sdcard/Android/data/com.auratv.launcher/files/banners"
+        val dir = context.getExternalFilesDir("banners")?.absolutePath
+            ?: "${Environment.getExternalStorageDirectory().path}/Android/data/${context.packageName}/files/banners"
         "$dir/${app.packageName}.png"
     }
 

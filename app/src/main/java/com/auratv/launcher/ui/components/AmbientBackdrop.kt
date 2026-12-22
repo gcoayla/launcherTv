@@ -30,8 +30,8 @@ fun AmbientBackdrop(
     dimAlpha: Float,
     adaptiveFocusGlow: Boolean,
     focusedAccentArgb: Int?,
-    oledCalmMode: Boolean = false,
     modifier: Modifier = Modifier,
+    oledCalmMode: Boolean = false,
 ) {
     val targetGlow = if (adaptiveFocusGlow && focusedAccentArgb != null) {
         Color(focusedAccentArgb)

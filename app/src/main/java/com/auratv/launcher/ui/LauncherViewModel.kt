@@ -3,9 +3,9 @@ package com.auratv.launcher.ui
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
-import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.auratv.launcher.data.AppArtwork
@@ -1182,10 +1182,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun clearWeatherCity() {
-        useAutoWeatherLocation()
-    }
-
     fun useAutoWeatherLocation() {
         searchCitiesJob?.cancel()
         weatherFetchJob?.cancel()
@@ -1556,11 +1552,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (receiverRegistered) return
         runCatching {
             val filter = PackageChangeReceiver.createIntentFilter()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appContext.registerReceiver(packageReceiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                appContext.registerReceiver(packageReceiver, filter)
-            }
+            ContextCompat.registerReceiver(
+                appContext,
+                packageReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
             receiverRegistered = true
         }
     }

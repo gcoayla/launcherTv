@@ -3,7 +3,6 @@ package com.auratv.launcher.data
 import android.app.ActivityManager
 import android.content.Context
 import android.media.AudioManager
-import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.view.KeyEvent
@@ -66,11 +65,7 @@ class DeviceStatsRepository(private val context: Context) {
         return runCatching {
             val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val muted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.isStreamMute(AudioManager.STREAM_MUSIC) || current == 0
-            } else {
-                current == 0
-            }
+            val muted = am.isStreamMute(AudioManager.STREAM_MUSIC) || current == 0
             ((current * 100) / max).coerceIn(0, 100) to muted
         }.getOrDefault(50 to false)
     }

@@ -7,13 +7,10 @@
     <!-- Common -->
     <string name="done">Listo</string>
     <string name="cancel">Cancelar</string>
-    <string name="clear">Limpiar</string>
     <string name="search">Buscar</string>
     <string name="all_apps">Todas las apps</string>
     <string name="customize">Personalizar</string>
     <string name="off">Apagado</string>
-    <string name="on">Activo</string>
-    <string name="loading_apps">Cargando tus apps de TV…</string>
 
     <!-- Top Status Bar -->
     <string name="header_controls_desc">Controles, Personalizar y Ajustes</string>

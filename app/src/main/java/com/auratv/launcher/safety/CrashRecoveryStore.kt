@@ -1,5 +1,6 @@
 package com.auratv.launcher.safety
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 
@@ -21,6 +22,7 @@ object CrashRecoveryStore {
             .apply()
     }
 
+    @SuppressLint("ApplySharedPref")
     fun recordUncaughtException(context: Context, throwable: Throwable) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val lastStart = prefs.getLong(KEY_LAST_START_ELAPSED_MS, -1L)

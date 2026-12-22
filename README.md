@@ -1,6 +1,6 @@
 # Aura TV Launcher
 
-A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with **Kotlin** and **Jetpack Compose** (`minSdk 24` / Android 7.0+, **1.55 MB** R8-minified release APK, **~35–42 MB** RAM footprint).
+A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with **Kotlin** and **Jetpack Compose** (`minSdk 24` / Android 7.0+, **1.58 MB** R8-minified release APK, **~35–42 MB** RAM footprint).
 
 ## Live Feature Previews
 
@@ -32,10 +32,11 @@ A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with
 
 ## Features
 
-- **3 Live-Switchable Layouts:**
+- **3 Live-Switchable Layouts & Frosted Pearl Spark Pins:**
   - **Cinematic** — Hero spotlight header with smooth horizontal app shelves and Back-to-top focus jump
   - **Minimal Dock** — Large ambient centerpiece clock with floating bottom dock
   - **Compact Grid** — Filterable multi-column app grid
+  - Theme-adaptive **Frosted Pearl Spark** pinned badges on app tiles (automatically hidden inside the Favorites shelf and Minimal Dock to keep pinned rows uncluttered)
 - **Auto Time-of-Day Themes & Custom Wallpapers:**
   - Automatically shifts moods across **Day (06:00–17:59)**, **Evening (18:00–21:59)**, and **Late Night (22:00–05:59)** (enabled by default, every slot configurable across 6 curated dark themes: `Midnight Aurora`, `Cinema Amber`, `Oceanic Dusk`, `Crimson Noir`, `Emerald Mist`, `Carbon OLED`).
   - Adaptive radial focus glow extracted from app artwork via AndroidX Palette, colored focus halo around active tiles, backdrop dimming, and **OLED Calm / Low-Power Mode**.
@@ -50,14 +51,15 @@ A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with
     - `/sdcard/Android/data/com.auratv.launcher/files/banners/<package>.png`
     - `/sdcard/Android/data/com.auratv.launcher/files/icons/<package>.png`
 - **Minimal Cinema Header & Worldwide Weather:**
-  - Quiet 3-zone header with live **Open-Meteo weather** (no API key, worldwide D-pad city search + day/night/rain/storm/snow/fog icons), a centered **glassmorphic Now Playing media bar** (album art + track/artist opens the playing app directly, plus inline **Previous / Play-Pause / Next** D-pad controls without opening any drawer), active **Sleep Timer** badge, and minute-aligned clock.
+  - Quiet 3-zone header with live **Open-Meteo weather** (no API key, automatic zero-permission HTTPS IP geolocation with persistent manual city override and an **Auto (IP)** toggle in **Customize → Header**, plus day/night/rain/storm/snow/fog icons), a centered **glassmorphic Now Playing media bar** (album art + track/artist opens the playing app directly, plus inline **Previous / Play-Pause / Next** D-pad controls without opening any drawer), active **Sleep Timer** badge, and minute-aligned clock.
   - Built-in D-pad keyboards for **Custom Header Title**, **Custom Shelf Names**, and **Weather City Search**.
-- **Performance & Bilingual Support:**
+- **Instant Return-to-Home & Bilingual Support:**
+  - Optimistic frame-0 Home hydration (persisted config snapshot, compact app index, and micro-WebP tile artwork cache with priority top-row loading plus frosted glass skeleton shelves on first-ever launch) eliminates loading spinners even after Android's `lowmemorykiller` reclaims background processes on low-RAM TVs.
   - Foreground-gated background polling (zero idle polling while streaming), minute-aligned clock tickers, event-driven app refresh via `PackageChangeReceiver`, and automatic **English & Spanish (`es`)** localization.
 - **Watch Next / Continue Watching:**
-  - Reads Android TV's `watch_next_program` provider when available and deep-links straight into episodes & movies.
+  - Reads Android TV's `watch_next_program` provider when available and safely deep-links straight into episodes & movies with validated, package-pinned intents.
 - **Zero-Brick Safety & Portable Backups:**
-  - Never disables system apps on its own, includes an optional non-destructive Accessibility handler (`HomeButtonAccessibilityService`), portable JSON backup/restore in `/sdcard/Android/data/com.auratv.launcher/files/backups/aura_tv_backup.json`, and an automatic Safe Recovery Mode banner if startup crashes ever occur.
+  - Never disables system apps on its own, includes an optional non-destructive Accessibility handler (`HomeButtonAccessibilityService`), automatic DataStore corruption self-recovery, hold-OK release carryover guard (prevents accidental launches when opening Quick Actions), portable JSON backup/restore in `/sdcard/Android/data/com.auratv.launcher/files/backups/aura_tv_backup.json`, and an isolated Safe Recovery Mode banner if startup crashes ever occur.
 
 ---
 
@@ -65,16 +67,17 @@ A fast, ad-free, cinematic custom launcher for Android TV & Google TV built with
 
 Measured on real 1080p Android TV hardware (1.8 GB RAM, Android 10) and compared against other launchers on the market:
 
-| Metric | Aura TV (`v1.2.2`) | Typical Lightweight 3rd-Party Launchers | Typical Stock / OEM TV Launchers |
+| Metric | Aura TV (`v1.2.7`) | Typical Lightweight 3rd-Party Launchers | Typical Stock / OEM TV Launchers |
 | :--- | :---: | :---: | :---: |
-| **Installed Package Size** | **1.55 MB** (`1,628 KB`, R8-minified) | ~8–18 MB | ~20–47+ MB (launcher + feed/companion stack) |
+| **Installed Package Size** | **1.58 MB** (`1,617 KB`, R8-minified) | ~8–18 MB | ~20–47+ MB (launcher + feed/companion stack) |
 | **Runtime RAM (PSS)** | **~35–42 MB** (~2% of a 1.8 GB TV) | ~45–75 MB | ~120–320 MB |
-| **Cold Start / Warm Home Return** | **~500 ms** / **< 50 ms** | ~600–1,000 ms / < 100 ms | ~1.5–4+ s (remote feed reloads) |
+| **Cold Start / Warm Home Return** | **~500 ms** (instant cached frame-0) / **< 50 ms** | ~600–1,000 ms / < 100 ms | ~1.5–4+ s (remote feed reloads) |
 | **Background Polling While Streaming** | **0** (paused automatically in `onStop()`) | Low | Continuous ad, trailer & recommendation sync |
-| **Ads, Telemetry & Play Services Bloat** | **None** (HTTPS-only; optional Open-Meteo weather) | None–Low | Heavy sponsored rows & analytics |
+| **Ads, Telemetry & Play Services Bloat** | **None** (HTTPS-only; optional Open-Meteo weather & Auto IP lookup) | None–Low | Heavy sponsored rows & analytics |
 
 ### Why It Stays Fast on Low-RAM TVs
 - **Zero bundled native UI engine:** Compiled directly to R8-shrunk Kotlin + Jetpack Compose with no cross-platform runtime binaries or ad SDKs.
+- **Instant optimistic Home cache:** Keeps a lightweight config mirror, ~5 KB app index, and micro-WebP tile artwork cache in `cacheDir` with priority top-row hydration so returning Home after a low-RAM background kill never blocks on a loading spinner.
 - **Foreground-gated work:** Periodic weather/status checks and wallpaper rotation stop completely the moment you switch into streaming apps.
 - **Minute-aligned clocks & event-driven app cache:** Clocks wake once per minute instead of every second, and installed apps refresh strictly via `PackageChangeReceiver` rather than rescanning `PackageManager` on every Home press.
 
@@ -85,7 +88,7 @@ Measured on real 1080p Android TV hardware (1.8 GB RAM, Android 10) and compared
 Requires **JDK 17** and the **Android SDK** (`compileSdk 36`).
 
 ```bash
-# Run unit tests (29 unit tests)
+# Run unit tests (41 unit tests)
 ./gradlew testDebugUnitTest testReleaseUnitTest
 
 # Build debug APK
@@ -130,6 +133,10 @@ adb shell cmd package set-home-activity com.auratv.launcher/.MainActivity
   ```
 
 ---
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v1.1.2` → `v1.2.7`).
 
 ## License
 

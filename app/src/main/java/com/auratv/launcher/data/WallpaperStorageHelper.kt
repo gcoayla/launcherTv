@@ -1,6 +1,7 @@
 package com.auratv.launcher.data
 
 import android.content.Context
+import android.os.Environment
 import com.auratv.launcher.model.LocalWallpaperItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,7 +16,7 @@ object WallpaperStorageHelper {
 
     fun wallpapersHintPath(context: Context): String =
         wallpapersDirectory(context)?.absolutePath
-            ?: "/sdcard/Android/data/${context.packageName}/files/wallpapers"
+            ?: "${Environment.getExternalStorageDirectory().path}/Android/data/${context.packageName}/files/wallpapers"
 
     suspend fun scanLocalWallpapers(context: Context): List<LocalWallpaperItem> = withContext(Dispatchers.IO) {
         val dirs = listOfNotNull(wallpapersDirectory(context))

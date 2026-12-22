@@ -11,10 +11,12 @@ keystore.properties
 *.jks
 *.keystore
 
-# IDE & temporary preview captures
+# IDE, JVM crash logs & temporary preview captures
 .idea/
 *.iml
 .DS_Store
 Thumbs.db
+hs_err_pid*.log
+replay_pid*.log
 preview_screenshots/
 preview_screenshots_v2/
