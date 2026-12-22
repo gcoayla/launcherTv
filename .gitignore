@@ -20,3 +20,4 @@ hs_err_pid*.log
 replay_pid*.log
 preview_screenshots/
 preview_screenshots_v2/
+tv-backups/

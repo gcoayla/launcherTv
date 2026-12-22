@@ -132,6 +132,10 @@ adb shell cmd package set-home-activity com.auratv.launcher/.MainActivity
   adb shell cmd package set-home-activity <other.launcher.pkg>/.MainActivity
   ```
 
+### TV Cleanup & Automated Setup Script (`tools/`)
+
+Want to safely clean up bloatware, optimize a slow Android TV (Android 7–16), and install/configure Aura TV from a phone (Termux / AI agent / LADB), macOS, Linux, or Windows PowerShell? See **[tools/README.md](tools/README.md)** for [`tools/aura-tv-tuneup.sh`](tools/aura-tv-tuneup.sh) and [`tools/aura-tv-tuneup.ps1`](tools/aura-tv-tuneup.ps1) (read-only `--scan`/`--json`, reversible `pm disable-user`, live HDMI/remote/streaming brick guards, automatic rollback scripts, and all-in-one `--prep-aura`).
+
 ---
 
 ## Changelog
